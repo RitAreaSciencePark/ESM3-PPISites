@@ -1,109 +1,90 @@
+#!/usr/bin/env python3
+"""Generate ESM3 structures (PDB files) from the sequences of a split CSV.
+
+The CSV has a header row, the protein id in the first column and the
+sequence, with comma separated letters, in the second one.  Structures
+that already exist are not generated again.
 """
-extractions.py contains the functions necessary to extract PDBS from sequences
-"""
-import os
+import argparse
 import csv
-import argparse  # Added for command line argument parsing
-from tqdm import tqdm
+import random
+from pathlib import Path
+
+import numpy as np
 import torch
 from esm.models.esm3 import ESM3
 from esm.sdk.api import ESMProtein, GenerationConfig
+from tqdm import tqdm
+from run_info import announce
 
-def generate_all_structures_with_esm3_csv(csv_path, target_folder):
-    """
-    Iterates through a CSV file (UniprotID, Sequence) and generates 3D structures 
-    using the ESM3 model. 
-    
-    Expects the sequence in the second column to be comma-separated 
-    (e.g., "M,A,K,E"), which will be cleaned to "MAKE".
-    """
-    # Create output directory if it doesn't exist
-    if not os.path.exists(target_folder):
-        print(f"Creating output directory: {target_folder}")
-        os.makedirs(target_folder)
+MODEL_NAME = "esm3-open"
+NUM_STEPS = 8
+SEED = 42
 
-    # Detect device
+
+def set_seed(seed: int) -> None:
+    """Seed python, numpy and torch for reproducible generation."""
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
+
+
+def read_sequences(csv_path: Path) -> list:
+    """Return the (protein id, sequence) pairs of a split CSV."""
+    with open(csv_path, newline="", encoding="utf-8") as handle:
+        reader = csv.reader(handle)
+        next(reader)
+        return [(row[0].strip(), row[1].replace(",", "").strip())
+                for row in reader if len(row) >= 2]
+
+
+def load_model(device: str) -> ESM3:
+    """Load the ESM3 model on the device, in evaluation mode."""
+    return ESM3.from_pretrained(MODEL_NAME).to(device).eval()
+
+
+def generate_structure(model: ESM3, sequence: str, pdb_path: Path) -> None:
+    """Generate the structure of one sequence and write it as PDB."""
+    protein = ESMProtein(sequence=sequence)
+    with torch.no_grad():
+        protein = model.generate(
+            protein, GenerationConfig(track="structure", num_steps=NUM_STEPS))
+    protein.to_pdb(str(pdb_path))
+
+
+def main() -> None:
+    """Generate the missing structures of a CSV into the output folder."""
+    announce("extraction.py")
+    args = build_parser().parse_args()
+    args.output_folder.mkdir(parents=True, exist_ok=True)
+    pending = [
+        (protein_id, sequence, args.output_folder / f"{protein_id}_esm3.pdb")
+        for protein_id, sequence in read_sequences(args.input_csv)
+        if not (args.output_folder / f"{protein_id}_esm3.pdb").exists()]
+    print(f"{len(pending)} structures to generate")
+    if not pending:
+        return
+    set_seed(SEED)
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    print(f"Using device: {device}")
-
-    print("Loading ESM3 model (esm3-open)...")
-    try:
-        model = ESM3.from_pretrained("esm3-open").to(device)
-    except Exception as e:
-        print(f"Error loading model: {e}")
-        return
-    
-    print(f"Reading data from {csv_path}...")
-    
-    # Read CSV data first to get total count for tqdm
-    rows = []
-    try:
-        with open(csv_path, 'r', encoding='utf-8') as f:
-            reader = csv.reader(f)
-            # Optional: Uncomment the next line if your CSV has a header row
-            # next(reader, None) 
-            rows = list(reader)
-    except FileNotFoundError:
-        print(f"Error: The file '{csv_path}' was not found.")
-        return
-    except Exception as e:
-        print(f"Error reading CSV file: {e}")
-        return
-
-    print(f"Starting structure generation for {len(rows)} sequences...")
-
-    # Iterate through CSV rows
-    for row in tqdm(rows):
-        if len(row) < 2:
-            continue
-            
-        uid = row[0].strip()
-        raw_sequence = row[1]
-        
-        # CLEANING STEP: Remove commas and whitespace from the sequence
-        sequence = raw_sequence.replace(",", "").strip()
-
-        # Skip entries with empty sequences
-        if not sequence:
-            continue
-
-        output_filename = f"{uid}_esm3.pdb" 
-        output_path = os.path.join(target_folder, output_filename)
-        
-        # Skip if the file already exists
-        if os.path.exists(output_path):
-            continue
-    
+    model = load_model(device)
+    for protein_id, sequence, pdb_path in tqdm(pending):
         try:
+            generate_structure(model, sequence, pdb_path)
+        except Exception as error:
+            print(f"Failed to generate structure for {protein_id}: {error}")
 
-            protein = ESMProtein(sequence=sequence)
-            protein = model.generate(protein, GenerationConfig(track="structure", num_steps=8))
-            protein.to_pdb(output_path)
-            
-        except Exception as e:
-            print(f"Failed to generate structure for {uid}: {e}")
 
-    print(f"ESM3 processing complete. Files saved in '{target_folder}'")
+def build_parser() -> argparse.ArgumentParser:
+    """Create the command line parser."""
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("input_csv", type=Path,
+                        help="split csv: id, sequence (comma separated)")
+    parser.add_argument("output_folder", type=Path,
+                        help="folder where <id>_esm3.pdb files are written")
+    return parser
 
 
 if __name__ == "__main__":
-    # Initialize argument parser
-    parser = argparse.ArgumentParser(
-        description="Generate PDB structures from sequences in a CSV file using ESM3."
-    )
-    
-    # Add arguments
-    parser.add_argument(
-        "input_csv", 
-        help="Path to the input CSV file containing UniprotID and Sequence."
-    )
-    parser.add_argument(
-        "output_folder", 
-        help="Path to the output folder where PDB files will be created."
-    )
-
-    # Parse arguments
-    args = parser.parse_args()
-
-    # Call the function with command line arguments
-    generate_all_structures_with_esm3_csv(args.input_csv, args.output_folder)
+    main()

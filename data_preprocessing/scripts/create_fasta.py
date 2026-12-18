@@ -1,7 +1,9 @@
+#!/usr/bin/env python3
 import sys
 import os
 import pandas as pd
 import argparse
+from run_info import announce
 
 def load_data(file_path):
     """
@@ -68,6 +70,7 @@ def main():
     """
     Main function to handle CLI arguments.
     """
+    announce("create_fasta.py")
     parser = argparse.ArgumentParser(description="Convert CSV protein data to FASTA format.")
     parser.add_argument("input_file", help="Path to the input .csv file")
     parser.add_argument("--output-dir", "-o", default="fastas", help="Directory to save output files (default: fastas)")

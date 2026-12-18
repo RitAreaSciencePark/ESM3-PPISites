@@ -1,61 +1,33 @@
 ## Data Preprocessing
-The preprocessing is composed by the following pipeline
-    
-1) Download the original data
-2) run MMSEQ for sequence similarity -> generate CSV files
-3) Extract PDBs with ESM3
-4) Run foldseek -> generate a list with PDBS which are in common and duplicates
-5) Remove PDBS that are not correct
 
-### Step 1: Download and preparation of the data 
-To download the original dataset from  [Zenodo](https://zenodo.org/records/20366948) , you can run the following commands:
-```
-wget [https://zenodo.org/records/20366948/files/data.zip](https://zenodo.org/records/20366948/files/data.zip)
-unzip data.zip
-```
-### Step 2: Run MMSEQ
+This folder contains a bi-modal filtering workflow (sequence-based with MMseqs2, structure-based with Foldseek) that is applied to the following datasets:
 
-To run MMSEQ we have to setup the fasta files before with the script create_fasta.py, it will create a folder where the `<input_file>.csv` it's processed to `<input_file>.fasta` file.
+External benchmark:
+- ZK448 test set, N=336
+Training datasets:
+- BioLiP, split into BioLiP-val with N=228 and BioLiP-train with N=4187
+- PDBbind, split into PDBbind-val with N=180 and PDBbind-train with N=1575
 
-```
-python scripts/create_fasta.py <fasta_dir> <csv_dir> <train_filename> <test_filename>
-```
+Both validation sets do not admit entries with sequence or structural homology to the training sets.
+Structures are generated using ESM3-open (`esm3-open`, weights `esm3-sm-open-v1`, MIT license according to its HuggingFace model card) and require a HuggingFace token.
+Both training and validation sets do not admit entries with sequence or structural similarity to the external benchmark ZK448.
 
-After creating the `<output_dir>` with all the fasta files it is now possible to run MMSEQ with `mmseqs2_clean_leakage.sh`.
+Train sets are filtered against the external benchmark. Validation sets are filtered against the train sets and then against the external benchmark. A protein is removed when it is too similar to a protein of the other set (MMseqs2: sequence identity > 25%; Foldseek: E-value < 1e-3 and query- or target-normalized TM-score > 0.5).
+
+**Added to the original protocol:** the original pipeline screened only the train sets against the external benchmark. Here the validation sets are screened against ZK448 too, with the same two tools (e.g. the PDBbind validation entry `3G7Z_B` has the same sequence as the ZK448 entry `P62554`). The structure threshold also uses both normalizations (query or target), while the original filtering (`filter_foldseek.py`) checked only the query-normalized TM-score.
+
+To run the pipeline copy `.env.example` to `.env` in the repository root, set `HF_TOKEN` and edit `config/pipeline.json` if needed. Then run, one step after the previous one has finished (`sbatch --dependency=afterok:<jobid>` chains them):
+
+Run everything from the repository root (where `.git` is):
 
 ```
-./scripts/mmseqs2_clean_leakage.sh  <fasta_dir> <csv_dir> <train_filename> <test_filename>
+mkdir -p logs/data_preprocessing
+bash data_preprocessing/slurm/00_setup.slurm
+sbatch data_preprocessing/slurm/01_mmseqs_hits.slurm
+sbatch data_preprocessing/slurm/02_esm3.slurm
+sbatch data_preprocessing/slurm/03_foldseek_hits.slurm
+sbatch data_preprocessing/slurm/04_filter.slurm
+sbatch data_preprocessing/slurm/05_sankey.slurm
 ```
 
-**Note**: Train files are cleaned against zk488 and the validation files are validated against their respective training files.
-
-### Step3: Exraction of PDBS with ESM3
-
-To extract the PDBS from a given csv to a target output folder run the command
-```
-python scripts/extraction.py <csv_path>.csv <target_folder>
-```
-
-### Step4 
-
-Now run foldseek with validations datasets against training, and training dataset against ZK. 
-Results are then saved in FolderA_vs_FolderB.m8 file.
-
-```
-foldseek easy-search FolderA FolderB  FolderA_vs_FolderB.m8 tmp/ \
-    --format-output query,target,alntmscore,qtmscore,ttmscore,evalue \
-    -s 9.5
-```
-
-After the extraction with ESM3 with the following script copy in a target folder the proteins which are not similary in the .m8 file
-These proteins have qtmscore < 0.5 and evalue > 1e-3
-```
-python scripts/filter_foldseek.py <pdb_folder> <foldseek_file>.m8  <target_folder>
-```
-Now that it is present a folder with the final filtered PDBS, regenerate the CSV dataset files based on them, the final files will have only rows with the uniprot_id that matches the one in the pdb folder.
-
-Use the following script
-
-```
-python scripts/create_final_dataset.py -i <input_dataframe>.csv -d <pdb folder> -o <final file>.csv
-```
+Steps 01 and 03 only compute and save all hits (`m8_files/`, one table per query-target pair and tool). Step 04 (`scripts/filter_hits.py`) applies the thresholds of `config/pipeline.json` to those tables, writes the final csv files in `data/` and, in `removed_ids/`, the removed proteins with tool and partner set. Thresholds can therefore be changed without recomputing the hits. The original `mmseq2_clean_leakage.sh`, `filter_foldseek.py` and `create_final_dataset.py` were replaced by the hit searches and `filter_hits.py`.

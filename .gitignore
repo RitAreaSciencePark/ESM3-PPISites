@@ -30,3 +30,12 @@ haddock_pair_eval/logs_eval
 pair_predictions.py
 
 .ipynb_checkpoints/
+
+# pipeline secrets
+.env
+logs/
+
+# python and jupyter caches
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
