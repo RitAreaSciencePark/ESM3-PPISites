@@ -11,5 +11,6 @@
   "foldseek_sensitivity": 9.5,
   "min_seq_identity": 0.25,
   "max_evalue": 0.001,
-  "min_tm_score": 0.5
+  "min_tm_score": 0.5,
+  "remove_overlap_from": "training"
 }

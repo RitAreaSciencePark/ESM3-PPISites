@@ -6,7 +6,9 @@ validation flow (on the right).  Bars are horizontal and rows go from top
 to bottom.  The train flow has one row per filter against the external
 benchmark; the validation flow has one row per filter (train, then
 benchmark) for each of the two tools, so every removal belongs to one
-partner dataset.  Bar widths follow the square root of the protein
+partner dataset.  If the train-validation hits were removed from the
+training split instead, the two flows swap roles (train has four rows,
+validation two).  Bar widths follow the square root of the protein
 counts, with one scale per dataset.  Rounded rectangles mark the structure
 filter (Foldseek), sharp rectangles the sequence filter (MMseqs2).
 """
@@ -46,9 +48,11 @@ Y_MIN, Y_MAX = -3.9, 0.95
 ROW_SPACING = 0.75
 LAST_ROW = 4
 TEST_PARTNER = "ZK448"
-TRAIN_STEPS = [("mmseqs", "ZK448"), ("foldseek", "ZK448")]
-VALIDATION_STEPS = [("mmseqs", "train"), ("mmseqs", "ZK448"),
-                    ("foldseek", "train"), ("foldseek", "ZK448")]
+BENCHMARK_STEPS = [("mmseqs", "ZK448"), ("foldseek", "ZK448")]
+OVERLAP_STEPS = [("mmseqs", "train"), ("mmseqs", "ZK448"),
+                 ("foldseek", "train"), ("foldseek", "ZK448")]
+TRAINING_STEPS = [("mmseqs", "ZK448"), ("mmseqs", "validation"),
+                  ("foldseek", "ZK448"), ("foldseek", "validation")]
 THRESHOLDS = ("Thresholds: MMseqs2 identity > 25% (E < 1e-3); "
               "Foldseek E < 1e-3, query- or target-TM-score > 0.5")
 
@@ -92,6 +96,12 @@ def removed_counts(removed_tsv: Path) -> dict:
     return table.groupby(["tool", "partner"]).size().to_dict()
 
 
+def removed_from_training(train_removed_tsv: Path) -> bool:
+    """Tell if the train-validation hits were removed from the train split."""
+    table = pd.read_csv(train_removed_tsv, sep="\t")
+    return "validation" in set(table["partner"])
+
+
 def build_flow(initial_size: int, removed_tsv: Path, steps: list,
                rows: list, partner_sizes: dict) -> Flow:
     """Build a flow from the initial size and the removed-ids table."""
@@ -102,6 +112,7 @@ def build_flow(initial_size: int, removed_tsv: Path, steps: list,
     partners = [(f"{partner} {partner_sizes[partner]}",
                  "test" if partner == TEST_PARTNER else "self")
                 for _, partner in steps]
+    rows = rows if len(steps) == 4 else rows[::2]
     return Flow(sizes, rows, [tool for tool, _ in steps], partners)
 
 
@@ -313,17 +324,20 @@ def main() -> None:
     figure_height = len(args.dataset) * PANEL_HEIGHT + LEGEND_HEIGHT + 0.05
     figure = plt.figure(figsize=(FIGURE_WIDTH, figure_height))
     names = []
-    train_rows = [ROW_SPACING * r for r in (0, 2, LAST_ROW)]
-    validation_rows = [ROW_SPACING * r for r in range(LAST_ROW + 1)]
+    all_rows = [ROW_SPACING * r for r in range(LAST_ROW + 1)]
     for row, (name, *paths) in enumerate(args.dataset):
         train_size = len(read_ids(Path(paths[0])))
         validation_size = len(read_ids(Path(paths[2])))
-        partner_sizes = {"train": train_size, TEST_PARTNER: test_size}
-        train = build_flow(train_size, Path(paths[1]), TRAIN_STEPS,
-                           train_rows, partner_sizes)
+        partner_sizes = {"train": train_size, "validation": validation_size,
+                         TEST_PARTNER: test_size}
+        if removed_from_training(Path(paths[1])):
+            train_steps, validation_steps = TRAINING_STEPS, BENCHMARK_STEPS
+        else:
+            train_steps, validation_steps = BENCHMARK_STEPS, OVERLAP_STEPS
+        train = build_flow(train_size, Path(paths[1]), train_steps,
+                           all_rows, partner_sizes)
         validation = build_flow(validation_size, Path(paths[3]),
-                                VALIDATION_STEPS, validation_rows,
-                                partner_sizes)
+                                validation_steps, all_rows, partner_sizes)
         bottom = LEGEND_HEIGHT + (len(args.dataset) - 1 - row) * PANEL_HEIGHT
         draw_dataset(figure, bottom, name, DATASET_COLORS[row], train,
                      validation, figure_height)

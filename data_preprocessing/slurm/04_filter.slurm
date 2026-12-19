@@ -12,13 +12,17 @@
 
 # Step 4: applies the thresholds to the saved hit tables and writes the final csv files in data/.
 # Removed proteins are written, with tool and partner, in removed_ids/<name>_removed.tsv.
-# Steps are applied in this order: sequence hits (partners in the order given), then structure hits.
+# Both splits lose the proteins similar to the test set. The train-validation hits are removed from the split
+# set by "remove_overlap_from" in pipeline.json: validation, training or cheapest (the one losing fewer proteins).
+# Steps are applied in this order: sequence hits, then structure hits.
 #
-# CLI syntax:
-#   filter_hits.py --input-csv CSV --output-csv CSV --removed-tsv TSV
-#                  --sequence-hits LABEL=M8 [LABEL=M8 ...] --structure-hits LABEL=M8 [LABEL=M8 ...]
-#                  --min-tm-score X --max-evalue X
-# A protein is removed when it appears in a sequence hit table (the identity threshold was applied by the
+# CLI syntax (one call per dataset, see filter_hits.py --help):
+#   filter_hits.py --train-csv CSV --val-csv CSV --train-output-csv CSV --val-output-csv CSV
+#                  --train-removed-tsv TSV --val-removed-tsv TSV
+#                  --train-test-mmseqs M8 --train-test-foldseek M8 --val-test-mmseqs M8 --val-test-foldseek M8
+#                  --val-train-mmseqs M8 --val-train-foldseek M8
+#                  --remove-from validation|training|cheapest --min-tm-score X --max-evalue X
+# A protein is flagged when it appears in a sequence hit table (the identity threshold was applied by the
 # MMseqs2 search, as in the original pipeline) or has a Foldseek hit with query- OR target-normalized
 # TM-score > min-tm-score and E-value < max-evalue.
 
@@ -67,41 +71,38 @@ cd "$WORK_DIR"
 
 MIN_TM_SCORE=$(get_config min_tm_score)
 MAX_EVALUE=$(get_config max_evalue)
+REMOVE_FROM=$(get_config remove_overlap_from)
 
-# BioLiP-3693: train vs test set
+# BioLiP-3693: train and validation vs test set, validation vs train
 python $SCRIPTS_DIR/filter_hits.py \
-  --input-csv $INITIAL_DATASET_DIR/${BIOLIP_TRAIN}.csv \
-  --output-csv $DATA_DIR/${BIOLIP_TRAIN}.csv \
-  --removed-tsv $REMOVED_DIR/${BIOLIP_TRAIN}_removed.tsv \
-  --sequence-hits ZK448=$M8_DIR/${BIOLIP_TRAIN}_vs_${TEST_SET}_mmseqs.m8 \
-  --structure-hits ZK448=$M8_DIR/${BIOLIP_TRAIN}_vs_${TEST_SET}_foldseek.m8 \
-  --min-tm-score $MIN_TM_SCORE --max-evalue $MAX_EVALUE
+  --train-csv $INITIAL_DATASET_DIR/${BIOLIP_TRAIN}.csv \
+  --val-csv $INITIAL_DATASET_DIR/${BIOLIP_VAL}.csv \
+  --train-output-csv $DATA_DIR/${BIOLIP_TRAIN}.csv \
+  --val-output-csv $DATA_DIR/${BIOLIP_VAL}.csv \
+  --train-removed-tsv $REMOVED_DIR/${BIOLIP_TRAIN}_removed.tsv \
+  --val-removed-tsv $REMOVED_DIR/${BIOLIP_VAL}_removed.tsv \
+  --train-test-mmseqs $M8_DIR/${BIOLIP_TRAIN}_vs_${TEST_SET}_mmseqs.m8 \
+  --train-test-foldseek $M8_DIR/${BIOLIP_TRAIN}_vs_${TEST_SET}_foldseek.m8 \
+  --val-test-mmseqs $M8_DIR/${BIOLIP_VAL}_vs_${TEST_SET}_mmseqs.m8 \
+  --val-test-foldseek $M8_DIR/${BIOLIP_VAL}_vs_${TEST_SET}_foldseek.m8 \
+  --val-train-mmseqs $M8_DIR/${BIOLIP_VAL}_vs_${BIOLIP_TRAIN}_mmseqs.m8 \
+  --val-train-foldseek $M8_DIR/${BIOLIP_VAL}_vs_${BIOLIP_TRAIN}_foldseek.m8 \
+  --remove-from $REMOVE_FROM --min-tm-score $MIN_TM_SCORE --max-evalue $MAX_EVALUE
 
-# BioLiP-3693: validation vs train, then vs test set
+# PDBbind-1409: train and validation vs test set, validation vs train
 python $SCRIPTS_DIR/filter_hits.py \
-  --input-csv $INITIAL_DATASET_DIR/${BIOLIP_VAL}.csv \
-  --output-csv $DATA_DIR/${BIOLIP_VAL}.csv \
-  --removed-tsv $REMOVED_DIR/${BIOLIP_VAL}_removed.tsv \
-  --sequence-hits train=$M8_DIR/${BIOLIP_VAL}_vs_${BIOLIP_TRAIN}_mmseqs.m8 ZK448=$M8_DIR/${BIOLIP_VAL}_vs_${TEST_SET}_mmseqs.m8 \
-  --structure-hits train=$M8_DIR/${BIOLIP_VAL}_vs_${BIOLIP_TRAIN}_foldseek.m8 ZK448=$M8_DIR/${BIOLIP_VAL}_vs_${TEST_SET}_foldseek.m8 \
-  --min-tm-score $MIN_TM_SCORE --max-evalue $MAX_EVALUE
-
-# PDBbind-1409: train vs test set
-python $SCRIPTS_DIR/filter_hits.py \
-  --input-csv $INITIAL_DATASET_DIR/${PDBBIND_TRAIN}.csv \
-  --output-csv $DATA_DIR/${PDBBIND_TRAIN}.csv \
-  --removed-tsv $REMOVED_DIR/${PDBBIND_TRAIN}_removed.tsv \
-  --sequence-hits ZK448=$M8_DIR/${PDBBIND_TRAIN}_vs_${TEST_SET}_mmseqs.m8 \
-  --structure-hits ZK448=$M8_DIR/${PDBBIND_TRAIN}_vs_${TEST_SET}_foldseek.m8 \
-  --min-tm-score $MIN_TM_SCORE --max-evalue $MAX_EVALUE
-
-# PDBbind-1409: validation vs train, then vs test set
-python $SCRIPTS_DIR/filter_hits.py \
-  --input-csv $INITIAL_DATASET_DIR/${PDBBIND_VAL}.csv \
-  --output-csv $DATA_DIR/${PDBBIND_VAL}.csv \
-  --removed-tsv $REMOVED_DIR/${PDBBIND_VAL}_removed.tsv \
-  --sequence-hits train=$M8_DIR/${PDBBIND_VAL}_vs_${PDBBIND_TRAIN}_mmseqs.m8 ZK448=$M8_DIR/${PDBBIND_VAL}_vs_${TEST_SET}_mmseqs.m8 \
-  --structure-hits train=$M8_DIR/${PDBBIND_VAL}_vs_${PDBBIND_TRAIN}_foldseek.m8 ZK448=$M8_DIR/${PDBBIND_VAL}_vs_${TEST_SET}_foldseek.m8 \
-  --min-tm-score $MIN_TM_SCORE --max-evalue $MAX_EVALUE
+  --train-csv $INITIAL_DATASET_DIR/${PDBBIND_TRAIN}.csv \
+  --val-csv $INITIAL_DATASET_DIR/${PDBBIND_VAL}.csv \
+  --train-output-csv $DATA_DIR/${PDBBIND_TRAIN}.csv \
+  --val-output-csv $DATA_DIR/${PDBBIND_VAL}.csv \
+  --train-removed-tsv $REMOVED_DIR/${PDBBIND_TRAIN}_removed.tsv \
+  --val-removed-tsv $REMOVED_DIR/${PDBBIND_VAL}_removed.tsv \
+  --train-test-mmseqs $M8_DIR/${PDBBIND_TRAIN}_vs_${TEST_SET}_mmseqs.m8 \
+  --train-test-foldseek $M8_DIR/${PDBBIND_TRAIN}_vs_${TEST_SET}_foldseek.m8 \
+  --val-test-mmseqs $M8_DIR/${PDBBIND_VAL}_vs_${TEST_SET}_mmseqs.m8 \
+  --val-test-foldseek $M8_DIR/${PDBBIND_VAL}_vs_${TEST_SET}_foldseek.m8 \
+  --val-train-mmseqs $M8_DIR/${PDBBIND_VAL}_vs_${PDBBIND_TRAIN}_mmseqs.m8 \
+  --val-train-foldseek $M8_DIR/${PDBBIND_VAL}_vs_${PDBBIND_TRAIN}_foldseek.m8 \
+  --remove-from $REMOVE_FROM --min-tm-score $MIN_TM_SCORE --max-evalue $MAX_EVALUE
 
 wc -l $DATA_DIR/${BIOLIP_TRAIN}.csv $DATA_DIR/${BIOLIP_VAL}.csv $DATA_DIR/${PDBBIND_TRAIN}.csv $DATA_DIR/${PDBBIND_VAL}.csv
