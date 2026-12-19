@@ -1,19 +1,20 @@
 #!/bin/bash
-#SBATCH --job-name=sankey
+#SBATCH --job-name=plots
 #SBATCH --partition=GENOA
 #SBATCH --nodes=1
 #SBATCH --ntasks-per-node=1
 #SBATCH --cpus-per-task=2
 #SBATCH --mem=8G
 #SBATCH --time=00:30:00
-#SBATCH --output=logs/data_preprocessing/log_sankey_%j.out
-#SBATCH --error=logs/data_preprocessing/log_sankey_%j.err
+#SBATCH --output=logs/data_preprocessing/log_plots_%j.out
+#SBATCH --error=logs/data_preprocessing/log_plots_%j.err
 
 
-# Step 5: Sankey plot of the dataset sizes along the pipeline -> data_preprocessing/dataset_sankey.png
+# Step 5: Plots of the results: Sankey plot of the dataset sizes along the pipeline -> data_preprocessing/dataset_sankey.png
+#         and 3D scatter of the Foldseek hits (E-value, qTM, tTM) -> data_preprocessing/foldseek_scatter.png
 #
 # CLI syntax:
-#   plot_sankey.py --output PNG --test-csv CSV
+#   plot_results.py --output PNG --scatter-output PNG --m8-dir DIR --config JSON --test-csv CSV
 #                  --dataset NAME TRAIN_INITIAL_CSV TRAIN_REMOVED_TSV VAL_INITIAL_CSV VAL_REMOVED_TSV [--dataset ...]
 
 set -e
@@ -57,7 +58,8 @@ PDBBIND_VAL=PDBbind-1409_val
 
 cd "$WORK_DIR"
 
-python $SCRIPTS_DIR/plot_sankey.py --output $PREPROC_DIR/dataset_sankey.png --test-csv $INITIAL_DATASET_DIR/$TEST_SET.csv \
+python $SCRIPTS_DIR/plot_results.py --output $PREPROC_DIR/dataset_sankey.png \
+  --scatter-output $PREPROC_DIR/foldseek_scatter.png --m8-dir $PREPROC_DIR/m8_files --config $CONFIG_FILE --test-csv $INITIAL_DATASET_DIR/$TEST_SET.csv \
   --dataset BioLiP \
     $INITIAL_DATASET_DIR/${BIOLIP_TRAIN}.csv $REMOVED_DIR/${BIOLIP_TRAIN}_removed.tsv \
     $INITIAL_DATASET_DIR/${BIOLIP_VAL}.csv $REMOVED_DIR/${BIOLIP_VAL}_removed.tsv \

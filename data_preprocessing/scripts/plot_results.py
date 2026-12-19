@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sankey plot of how each dataset shrinks along the preprocessing pipeline.
+"""Sankey plot of the dataset sizes and 3D scatter plot of the Foldseek hits.
 
 One plot per dataset: the train flow (mirrored, on the left) and the
 validation flow (on the right).  Bars are horizontal and rows go from top
@@ -11,13 +11,26 @@ training split instead, the two flows swap roles (train has four rows,
 validation two).  Bar widths follow the square root of the protein
 counts, with one scale per dataset.  Rounded rectangles mark the structure
 filter (Foldseek), sharp rectangles the sequence filter (MMseqs2).
+
+The same script also draws the scatter figure of the Foldseek hits (6 x 6
+inches, one panel per dataset: a BioLiP train, b BioLiP validation, c
+PDBbind train, d PDBbind validation).  Every point is a hit: -log10(E-value)
+on x, query-normalized TM-score on y and target-normalized TM-score on z.
+Hits that pass the removal rule of the filtering step (E-value below the
+maximum and query- or target-TM-score above the minimum, read from
+pipeline.json) are grey, the others take the color of the dataset.  Circles
+are hits against ZK448, triangles hits of the validation split against its
+train split; dashed outlines mark the thresholds.
 """
 import argparse
+import json
 import math
+import string
 from dataclasses import dataclass
 from pathlib import Path
 
 import matplotlib.pyplot as plt
+import numpy as np
 import pandas as pd
 from matplotlib.axes import Axes
 from matplotlib.legend_handler import HandlerPatch
@@ -55,6 +68,23 @@ TRAINING_STEPS = [("mmseqs", "ZK448"), ("mmseqs", "validation"),
                   ("foldseek", "ZK448"), ("foldseek", "validation")]
 THRESHOLDS = ("Thresholds: MMseqs2 identity > 25% (E < 1e-3); "
               "Foldseek E < 1e-3, query- or target-TM-score > 0.5")
+HIT_COLUMNS = ["query", "target", "aligned_tm", "query_tm", "target_tm",
+               "e_value"]
+DISCARDED_COLOR = "gray"
+MARKERS = {"ZK448": "o", "train": "^"}
+E_MIN, E_MAX = -1.0, 45.0               # -log10(E-value) axis limits
+MAX_RETAINED = 20000                    # retained points drawn per table
+SCATTER_SIZE = (6.0, 6.0)               # inches, final size
+SCATTER_FONT_SIZE = 10
+SEED = 0
+SCATTER_STYLE = {
+    "font.family": "sans-serif",
+    "font.sans-serif": ["Arial", "Liberation Sans", "DejaVu Sans"],
+    "font.size": SCATTER_FONT_SIZE, "axes.labelsize": SCATTER_FONT_SIZE,
+    "axes.titlesize": SCATTER_FONT_SIZE,
+    "xtick.labelsize": SCATTER_FONT_SIZE - 1,
+    "ytick.labelsize": SCATTER_FONT_SIZE - 1,
+    "legend.fontsize": SCATTER_FONT_SIZE, "axes.linewidth": 0.5}
 
 
 class RoundedPatch(Patch):
@@ -300,6 +330,128 @@ def draw_legends(figure, names: list, figure_height: float) -> None:
     figure.text(0.5, 0.012, THRESHOLDS, ha="center", fontsize=7)
 
 
+def read_hits(path: Path) -> pd.DataFrame:
+    """Read a Foldseek hit table and add the -log10(E-value) column."""
+    hits = pd.read_csv(path, sep="\t", header=None, names=HIT_COLUMNS,
+                       usecols=range(len(HIT_COLUMNS)))
+    hits["minus_log_e"] = np.clip(
+        -np.log10(hits["e_value"].clip(lower=1e-300)), E_MIN, E_MAX)
+    return hits
+
+
+def is_discarded(hits: pd.DataFrame, min_tm: float,
+                 max_e: float) -> pd.Series:
+    """Tell which hits pass the removal rule of the filtering step."""
+    return (hits["e_value"] < max_e) & (
+        (hits["query_tm"] > min_tm) | (hits["target_tm"] > min_tm))
+
+
+def draw_thresholds(ax: Axes, min_tm: float, max_e: float) -> None:
+    """Outline the three threshold planes of the removal rule."""
+    log_e = -np.log10(max_e)
+    style = {"color": "black", "linestyle": "--", "linewidth": 0.4,
+             "alpha": 0.45}
+    ax.plot([log_e] * 5, [0, 1, 1, 0, 0], [0, 0, 1, 1, 0], **style)
+    ax.plot([E_MIN, E_MAX, E_MAX, E_MIN, E_MIN], [min_tm] * 5,
+            [0, 0, 1, 1, 0], **style)
+    ax.plot([E_MIN, E_MAX, E_MAX, E_MIN, E_MIN], [0, 0, 1, 1, 0],
+            [min_tm] * 5, **style)
+
+
+def draw_hits(ax: Axes, hits: pd.DataFrame, partner: str, color: str,
+              min_tm: float, max_e: float) -> tuple:
+    """Draw the hits of one table; return the (discarded, total) counts."""
+    discarded = is_discarded(hits, min_tm, max_e)
+    retained = hits[~discarded]
+    retained = retained.sample(min(len(retained), MAX_RETAINED),
+                               random_state=SEED)
+    for part, point_color, alpha in ((retained, color, 0.35),
+                                     (hits[discarded], DISCARDED_COLOR,
+                                      0.6)):
+        ax.scatter(part["minus_log_e"], part["query_tm"], part["target_tm"],
+                   c=point_color, marker=MARKERS[partner], s=4,
+                   alpha=alpha, linewidths=0, rasterized=True)
+    return int(discarded.sum()), len(hits)
+
+
+def draw_scatter_panel(ax: Axes, letter: str, title: str, tables: dict,
+                       color: str, min_tm: float, max_e: float) -> None:
+    """Draw one dataset panel from its {partner: hit table} dictionary."""
+    draw_thresholds(ax, min_tm, max_e)
+    for partner, hits in tables.items():
+        flagged, total = draw_hits(ax, hits, partner, color, min_tm, max_e)
+        print(f"{title} vs {partner}: {flagged} of {total} hits discarded")
+    ax.set_xlabel(r"$-\log_{10}E$", labelpad=-6)
+    ax.set_ylabel("qTM", labelpad=-2)
+    ax.set_zlabel("tTM", labelpad=6)
+    ax.set_xlim(E_MIN, E_MAX)
+    ax.set_ylim(0, 1)
+    ax.set_zlim(0, 1)
+    ax.set_xticks([0, 20, 40])
+    ax.set_yticks([0, 0.5, 1])
+    ax.set_yticklabels(["0", "0.5", "1"])
+    ax.set_zticks([0, 0.5, 1])
+    ax.set_zticklabels(["0", "0.5", "1"])
+    ax.tick_params(pad=-4, length=2, width=0.5,
+                   labelsize=SCATTER_FONT_SIZE - 1)
+    ax.set_box_aspect((1.15, 1, 0.9), zoom=0.86)
+    ax.set_facecolor("none")
+    ax.zaxis.set_tick_params(pad=4)
+    ax.yaxis.set_tick_params(pad=-6)
+    ax.view_init(elev=20, azim=-58)
+    for axis in (ax.xaxis, ax.yaxis, ax.zaxis):
+        axis.set_pane_color((1, 1, 1, 0))
+        axis._axinfo["grid"].update(color="0.85", linewidth=0.4)
+    ax.text2D(0.02, 0.96, letter, transform=ax.transAxes, fontsize=14,
+              fontweight="bold", va="top")
+    ax.text2D(0.5, 0.97, title, transform=ax.transAxes, ha="center",
+              va="top")
+
+
+def scatter_legend_handles(colors: list, names: list) -> list:
+    """Return the legend entries of the scatter figure."""
+    def entry(color: str, marker: str, label: str) -> Line2D:
+        return Line2D([], [], color=color, marker=marker, linestyle="",
+                      markersize=6, label=label)
+    handles = [entry(DISCARDED_COLOR, "o", "discarded")]
+    handles += [entry(color, "o", f"retained, {name}")
+                for color, name in zip(colors, names)]
+    return handles + [entry("black", "o", "vs ZK448"),
+                      entry("black", "^", "vs train")]
+
+
+def plot_scatter(m8_dir: Path, config_path: Path, output: Path) -> None:
+    """Draw the 2 x 2 scatter figure of the Foldseek hits and save it."""
+    config = json.loads(config_path.read_text())
+    min_tm, max_e = config["min_tm_score"], config["max_evalue"]
+    with plt.rc_context(SCATTER_STYLE):
+        figure = plt.figure(figsize=SCATTER_SIZE)
+        letters = iter(string.ascii_lowercase)
+        for row, name in enumerate(config["datasets"]):
+            for column, split in enumerate(("train", "val")):
+                query = f"{name}_{split}"
+                tables = {"ZK448": read_hits(
+                    m8_dir / f"{query}_vs_{config['test_set']}_foldseek.m8")}
+                if split == "val":
+                    tables["train"] = read_hits(
+                        m8_dir / f"{query}_vs_{name}_train_foldseek.m8")
+                ax = figure.add_subplot(2, 2, 2 * row + column + 1,
+                                        projection="3d")
+                kind = "validation" if column else "train"
+                draw_scatter_panel(ax, next(letters),
+                                   f"{name.split('-')[0]} {kind}", tables,
+                                   DATASET_COLORS[row], min_tm, max_e)
+        names = [name.split("-")[0] for name in config["datasets"]]
+        figure.legend(
+            handles=scatter_legend_handles(DATASET_COLORS, names),
+            loc="lower center", ncol=3, frameon=False, columnspacing=1.2,
+            handletextpad=0.3)
+        figure.subplots_adjust(left=0.0, right=0.91, top=0.98, bottom=0.07,
+                               wspace=0.0, hspace=0.0)
+        figure.savefig(output, dpi=300)
+    print(f"saved {output}")
+
+
 def parse_args() -> argparse.Namespace:
     """Parse the command line arguments."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
@@ -312,13 +464,19 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--test-csv", type=Path, required=True,
                         help="external benchmark CSV (ZK448)")
     parser.add_argument("--output", type=Path, required=True,
-                        help="output image (png)")
+                        help="output image of the sankey plot (png)")
+    parser.add_argument("--scatter-output", type=Path, required=True,
+                        help="output image of the Foldseek scatter (png)")
+    parser.add_argument("--m8-dir", type=Path, required=True,
+                        help="folder with the Foldseek hit tables")
+    parser.add_argument("--config", type=Path, required=True,
+                        help="pipeline.json (thresholds, datasets)")
     return parser.parse_args()
 
 
 def main() -> None:
-    """Draw one plot per dataset and save the figure."""
-    announce("plot_sankey.py")
+    """Draw the sankey plot and the scatter plot and save both figures."""
+    announce("plot_results.py")
     args = parse_args()
     test_size = len(read_ids(args.test_csv))
     figure_height = len(args.dataset) * PANEL_HEIGHT + LEGEND_HEIGHT + 0.05
@@ -345,6 +503,7 @@ def main() -> None:
     draw_legends(figure, names, figure_height)
     figure.savefig(args.output, dpi=300)
     print(f"saved {args.output}")
+    plot_scatter(args.m8_dir, args.config, args.scatter_output)
 
 
 if __name__ == "__main__":

@@ -29,9 +29,11 @@ sbatch data_preprocessing/slurm/01_mmseqs_hits.slurm
 sbatch data_preprocessing/slurm/02_esm3.slurm
 sbatch data_preprocessing/slurm/03_foldseek_hits.slurm
 sbatch data_preprocessing/slurm/04_filter.slurm
-sbatch data_preprocessing/slurm/05_sankey.slurm
+sbatch data_preprocessing/slurm/05_plots.slurm
 ```
 
 Steps 01 and 03 compute the hits and save them (`m8_files/`, one table per query-target pair and tool). Step 01 runs the same MMseqs2 commands as the original `mmseq2_clean_leakage.sh` (`createdb`, `search -s 9 --min-seq-id 0.25`, `convertalis`), but keeps the matches table that the original script deleted. Step 03 saves all Foldseek hits. Step 04 (`scripts/filter_hits.py`) removes the proteins listed in the MMseqs2 tables and those above the Foldseek thresholds of `config/pipeline.json`, writes the final csv files in `data/` and, in `removed_ids/`, the removed proteins with tool and partner set. The Foldseek thresholds and `remove_overlap_from` can therefore be changed without recomputing the hits.
 
-Step 05 (`scripts/plot_sankey.py`) draws `dataset_sankey.png` from the csv files and the removed-ids tables. It follows `remove_overlap_from`: with `validation` the train flow has the ZK448 rows and the validation flow has the train and ZK448 rows; with `training` the two flows swap. Each removed protein is shown at the first step that flags it (MMseqs2 steps first, then Foldseek).
+Step 05 (`scripts/plot_results.py`) draws `dataset_sankey.png` from the csv files and the removed-ids tables. It follows `remove_overlap_from`: with `validation` the train flow has the ZK448 rows and the validation flow has the train and ZK448 rows; with `training` the two flows swap. Each removed protein is shown at the first step that flags it (MMseqs2 steps first, then Foldseek).
+
+The same step also draws `foldseek_scatter.png`: a 3D scatter of the Foldseek hits (-log10 E-value, query TM-score, target TM-score) of the four datasets, with the hits that pass the removal rule of `config/pipeline.json` in grey and the others in the dataset color.
