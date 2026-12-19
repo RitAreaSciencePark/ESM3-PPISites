@@ -17,9 +17,10 @@
 # CLI syntax:
 #   filter_hits.py --input-csv CSV --output-csv CSV --removed-tsv TSV
 #                  --sequence-hits LABEL=M8 [LABEL=M8 ...] --structure-hits LABEL=M8 [LABEL=M8 ...]
-#                  --min-seq-identity X --min-tm-score X --max-evalue X
-# A protein is removed when it has a hit with identity > min-seq-identity (sequence) or with
-# query- OR target-normalized TM-score > min-tm-score (structure), and E-value < max-evalue.
+#                  --min-tm-score X --max-evalue X
+# A protein is removed when it appears in a sequence hit table (the identity threshold was applied by the
+# MMseqs2 search, as in the original pipeline) or has a Foldseek hit with query- OR target-normalized
+# TM-score > min-tm-score and E-value < max-evalue.
 
 set -e
 
@@ -64,7 +65,6 @@ PDBBIND_VAL=PDBbind-1409_val
 
 cd "$WORK_DIR"
 
-MIN_SEQ_IDENTITY=$(get_config min_seq_identity)
 MIN_TM_SCORE=$(get_config min_tm_score)
 MAX_EVALUE=$(get_config max_evalue)
 
@@ -75,7 +75,7 @@ python $SCRIPTS_DIR/filter_hits.py \
   --removed-tsv $REMOVED_DIR/${BIOLIP_TRAIN}_removed.tsv \
   --sequence-hits ZK448=$M8_DIR/${BIOLIP_TRAIN}_vs_${TEST_SET}_mmseqs.m8 \
   --structure-hits ZK448=$M8_DIR/${BIOLIP_TRAIN}_vs_${TEST_SET}_foldseek.m8 \
-  --min-seq-identity $MIN_SEQ_IDENTITY --min-tm-score $MIN_TM_SCORE --max-evalue $MAX_EVALUE
+  --min-tm-score $MIN_TM_SCORE --max-evalue $MAX_EVALUE
 
 # BioLiP-3693: validation vs train, then vs test set
 python $SCRIPTS_DIR/filter_hits.py \
@@ -84,7 +84,7 @@ python $SCRIPTS_DIR/filter_hits.py \
   --removed-tsv $REMOVED_DIR/${BIOLIP_VAL}_removed.tsv \
   --sequence-hits train=$M8_DIR/${BIOLIP_VAL}_vs_${BIOLIP_TRAIN}_mmseqs.m8 ZK448=$M8_DIR/${BIOLIP_VAL}_vs_${TEST_SET}_mmseqs.m8 \
   --structure-hits train=$M8_DIR/${BIOLIP_VAL}_vs_${BIOLIP_TRAIN}_foldseek.m8 ZK448=$M8_DIR/${BIOLIP_VAL}_vs_${TEST_SET}_foldseek.m8 \
-  --min-seq-identity $MIN_SEQ_IDENTITY --min-tm-score $MIN_TM_SCORE --max-evalue $MAX_EVALUE
+  --min-tm-score $MIN_TM_SCORE --max-evalue $MAX_EVALUE
 
 # PDBbind-1409: train vs test set
 python $SCRIPTS_DIR/filter_hits.py \
@@ -93,7 +93,7 @@ python $SCRIPTS_DIR/filter_hits.py \
   --removed-tsv $REMOVED_DIR/${PDBBIND_TRAIN}_removed.tsv \
   --sequence-hits ZK448=$M8_DIR/${PDBBIND_TRAIN}_vs_${TEST_SET}_mmseqs.m8 \
   --structure-hits ZK448=$M8_DIR/${PDBBIND_TRAIN}_vs_${TEST_SET}_foldseek.m8 \
-  --min-seq-identity $MIN_SEQ_IDENTITY --min-tm-score $MIN_TM_SCORE --max-evalue $MAX_EVALUE
+  --min-tm-score $MIN_TM_SCORE --max-evalue $MAX_EVALUE
 
 # PDBbind-1409: validation vs train, then vs test set
 python $SCRIPTS_DIR/filter_hits.py \
@@ -102,6 +102,6 @@ python $SCRIPTS_DIR/filter_hits.py \
   --removed-tsv $REMOVED_DIR/${PDBBIND_VAL}_removed.tsv \
   --sequence-hits train=$M8_DIR/${PDBBIND_VAL}_vs_${PDBBIND_TRAIN}_mmseqs.m8 ZK448=$M8_DIR/${PDBBIND_VAL}_vs_${TEST_SET}_mmseqs.m8 \
   --structure-hits train=$M8_DIR/${PDBBIND_VAL}_vs_${PDBBIND_TRAIN}_foldseek.m8 ZK448=$M8_DIR/${PDBBIND_VAL}_vs_${TEST_SET}_foldseek.m8 \
-  --min-seq-identity $MIN_SEQ_IDENTITY --min-tm-score $MIN_TM_SCORE --max-evalue $MAX_EVALUE
+  --min-tm-score $MIN_TM_SCORE --max-evalue $MAX_EVALUE
 
 wc -l $DATA_DIR/${BIOLIP_TRAIN}.csv $DATA_DIR/${BIOLIP_VAL}.csv $DATA_DIR/${PDBBIND_TRAIN}.csv $DATA_DIR/${PDBBIND_VAL}.csv

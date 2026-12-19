@@ -10,12 +10,15 @@
 #SBATCH --error=logs/data_preprocessing/log_mmseqs_hits_%j.err
 
 
-# Step 1: sequence hits (identity >= min_seq_identity, as in the original search). Saves all of them in m8_files/<query>_vs_<target>_mmseqs.m8.
+# Step 1: sequence hits, with the commands of the original mmseq2_clean_leakage.sh (identity >= min_seq_identity, E-value 1e-3 default).
+# The matches table, which the original script deleted, is kept in m8_files/<query>_vs_<target>_mmseqs.m8.
 #   train vs test set | validation vs train | validation vs test set (added)
 #
 # CLI syntax:
 #   create_fasta.py INPUT_CSV --output-dir FASTA_DIR
-#   mmseqs easy-search QUERY_FASTA TARGET_FASTA OUTPUT_M8 TMP_DIR --format-output FIELDS -s SENSITIVITY -e EVALUE --min-seq-id IDENTITY --threads N
+#   mmseqs createdb FASTA DB
+#   mmseqs search QUERY_DB TARGET_DB RESULT_DB TMP_DIR --threads N -s SENSITIVITY --min-seq-id IDENTITY
+#   mmseqs convertalis QUERY_DB TARGET_DB RESULT_DB OUTPUT_M8
 
 set -e
 
@@ -60,20 +63,20 @@ PDBBIND_VAL=PDBbind-1409_val
 cd "$WORK_DIR"
 
 MMSEQS_SENSITIVITY=$(get_config mmseqs_sensitivity)
-SEARCH_EVALUE=$(get_config search_evalue)
 MIN_SEQ_IDENTITY=$(get_config min_seq_identity)
-MMSEQS_FORMAT="query,target,fident,alnlen,evalue,bits"
 
 # fasta files of every initial csv
 for CSV_FILE in $INITIAL_DATASET_DIR/*.csv; do
   python $SCRIPTS_DIR/create_fasta.py $CSV_FILE --output-dir $FASTA_DIR
 done
 
-search_mmseqs() {   # search_mmseqs QUERY_NAME TARGET_NAME
+search_mmseqs() {   # search_mmseqs QUERY_NAME TARGET_NAME: same commands as the original script, matches table kept
   MMSEQS_TMP_DIR=$(mktemp -d tmp.XXXX)
-  mmseqs easy-search $FASTA_DIR/$1.fasta $FASTA_DIR/$2.fasta $M8_DIR/$1_vs_$2_mmseqs.m8 $MMSEQS_TMP_DIR \
-    --format-output $MMSEQS_FORMAT -s $MMSEQS_SENSITIVITY -e $SEARCH_EVALUE \
-    --min-seq-id $MIN_SEQ_IDENTITY --threads $SLURM_CPUS_PER_TASK
+  mmseqs createdb $FASTA_DIR/$1.fasta $MMSEQS_TMP_DIR/query_db
+  mmseqs createdb $FASTA_DIR/$2.fasta $MMSEQS_TMP_DIR/target_db
+  mmseqs search $MMSEQS_TMP_DIR/query_db $MMSEQS_TMP_DIR/target_db $MMSEQS_TMP_DIR/result_db $MMSEQS_TMP_DIR/tmp_calc \
+    --threads $SLURM_CPUS_PER_TASK -s $MMSEQS_SENSITIVITY --min-seq-id $MIN_SEQ_IDENTITY
+  mmseqs convertalis $MMSEQS_TMP_DIR/query_db $MMSEQS_TMP_DIR/target_db $MMSEQS_TMP_DIR/result_db $M8_DIR/$1_vs_$2_mmseqs.m8
   rm -rf $MMSEQS_TMP_DIR
 }
 

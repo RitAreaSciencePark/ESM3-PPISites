@@ -2,10 +2,12 @@
 """Remove the proteins of a split that have a similar hit in a partner set.
 
 The hit tables are produced beforehand (MMseqs2 for sequences, Foldseek
-for structures) and are never modified.  The steps are applied in the
-order given: first all sequence hit tables, then all structure hit
-tables.  Each removed protein is attributed to the first step that flags
-it and written, with its tool and partner, to the removed-ids table.
+for structures) and are never modified.  The sequence tables already
+contain only the hits above the identity threshold.  The steps are
+applied in the order given: first all sequence hit tables, then all
+structure hit tables.  Each removed protein is attributed to the first
+step that flags it and written, with its tool and partner, to the
+removed-ids table.
 """
 import argparse
 import csv
@@ -14,8 +16,7 @@ from pathlib import Path
 import pandas as pd
 from run_info import announce
 
-SEQUENCE_COLUMNS = ["query", "target", "identity", "alignment_length",
-                    "e_value", "bit_score"]
+SEQUENCE_COLUMNS = ["query", "target"]   # first columns of the matches table
 STRUCTURE_COLUMNS = ["query", "target", "aligned_tm", "query_tm",
                      "target_tm", "e_value"]
 STRUCTURE_SUFFIX = "_esm3"
@@ -24,7 +25,8 @@ STRUCTURE_SUFFIX = "_esm3"
 def read_hits(path: Path, columns: list) -> pd.DataFrame:
     """Read a tab separated hit table (an empty file gives no hits)."""
     try:
-        hits = pd.read_csv(path, sep="\t", names=columns)
+        hits = pd.read_csv(path, sep="\t", header=None, names=columns,
+                           usecols=range(len(columns)))
     except pd.errors.EmptyDataError:
         hits = pd.DataFrame(columns=columns)
     hits["query"] = hits["query"].astype(str).str.replace(
@@ -32,12 +34,12 @@ def read_hits(path: Path, columns: list) -> pd.DataFrame:
     return hits
 
 
-def sequence_hit_ids(hits: pd.DataFrame, min_identity: float,
-                     max_e_value: float) -> set:
-    """Return the query ids with a significant, similar sequence hit."""
-    similar = (hits["identity"] > min_identity) & (
-        hits["e_value"] < max_e_value)
-    return set(hits.loc[similar, "query"])
+def sequence_hit_ids(hits: pd.DataFrame) -> set:
+    """Return the query ids found in the MMseqs2 matches table.
+
+    The identity threshold was already applied by the search.
+    """
+    return set(hits["query"])
 
 
 def structure_hit_ids(hits: pd.DataFrame, min_tm_score: float,
@@ -66,8 +68,7 @@ def build_steps(args: argparse.Namespace) -> list:
     steps = []
     for label, path in parse_labeled_paths(args.sequence_hits):
         hits = read_hits(path, SEQUENCE_COLUMNS)
-        steps.append(("mmseqs", label, sequence_hit_ids(
-            hits, args.min_seq_identity, args.max_evalue)))
+        steps.append(("mmseqs", label, sequence_hit_ids(hits)))
     for label, path in parse_labeled_paths(args.structure_hits):
         hits = read_hits(path, STRUCTURE_COLUMNS)
         steps.append(("foldseek", label, structure_hit_ids(
@@ -111,7 +112,6 @@ def build_parser() -> argparse.ArgumentParser:
                         help="MMseqs2 hit tables, one per partner set")
     parser.add_argument("--structure-hits", nargs="+", metavar="LABEL=PATH",
                         help="Foldseek hit tables, one per partner set")
-    parser.add_argument("--min-seq-identity", type=float, required=True)
     parser.add_argument("--min-tm-score", type=float, required=True)
     parser.add_argument("--max-evalue", type=float, required=True)
     return parser
