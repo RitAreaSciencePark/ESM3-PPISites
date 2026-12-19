@@ -39,3 +39,5 @@ logs/
 __pycache__/
 *.pyc
 .ipynb_checkpoints/
+
+HOW_TO_REPRODUCE.txt
