@@ -15,6 +15,8 @@
 # Both splits lose the proteins similar to the test set. The train-validation hits are removed from the split
 # set by "remove_overlap_from" in pipeline.json: validation, training or cheapest (the one losing fewer proteins).
 # Steps are applied in this order: sequence hits, then structure hits.
+# Final files are named <dataset>-<N>_<split>.csv, where N is the number of proteins left in the filtered
+# training split (train and validation share it), e.g. BioLiP-3433_train.csv and BioLiP-3433_val.csv.
 #
 # CLI syntax (one call per dataset, see filter_hits.py --help):
 #   filter_hits.py --train-csv CSV --val-csv CSV --train-output-csv CSV --val-output-csv CSV
@@ -69,6 +71,14 @@ PDBBIND_VAL=PDBbind-1409_val
 
 cd "$WORK_DIR"
 
+rename_final() {   # rename_final TRAIN_NAME VAL_NAME: data/<dataset>-<initial N>_<split>.csv -> <dataset>-<final N>_<split>.csv
+  local dataset=${1%-*}   # "BioLiP-3693_train" -> "BioLiP"
+  local n=$(( $(wc -l < "$DATA_DIR/$1.csv") - 1 ))   # data rows of the filtered train csv (header excluded)
+  mv "$DATA_DIR/$1.csv" "$DATA_DIR/${dataset}-${n}_train.csv"
+  mv "$DATA_DIR/$2.csv" "$DATA_DIR/${dataset}-${n}_val.csv"
+  echo "[INFO] $dataset: final files ${dataset}-${n}_train.csv and ${dataset}-${n}_val.csv"
+}
+
 MIN_TM_SCORE=$(get_config min_tm_score)
 MAX_EVALUE=$(get_config max_evalue)
 REMOVE_FROM=$(get_config remove_overlap_from)
@@ -88,6 +98,7 @@ python $SCRIPTS_DIR/filter_hits.py \
   --val-train-mmseqs $M8_DIR/${BIOLIP_VAL}_vs_${BIOLIP_TRAIN}_mmseqs.m8 \
   --val-train-foldseek $M8_DIR/${BIOLIP_VAL}_vs_${BIOLIP_TRAIN}_foldseek.m8 \
   --remove-from $REMOVE_FROM --min-tm-score $MIN_TM_SCORE --max-evalue $MAX_EVALUE
+rename_final $BIOLIP_TRAIN $BIOLIP_VAL
 
 # PDBbind-1409: train and validation vs test set, validation vs train
 python $SCRIPTS_DIR/filter_hits.py \
@@ -105,4 +116,6 @@ python $SCRIPTS_DIR/filter_hits.py \
   --val-train-foldseek $M8_DIR/${PDBBIND_VAL}_vs_${PDBBIND_TRAIN}_foldseek.m8 \
   --remove-from $REMOVE_FROM --min-tm-score $MIN_TM_SCORE --max-evalue $MAX_EVALUE
 
-wc -l $DATA_DIR/${BIOLIP_TRAIN}.csv $DATA_DIR/${BIOLIP_VAL}.csv $DATA_DIR/${PDBBIND_TRAIN}.csv $DATA_DIR/${PDBBIND_VAL}.csv
+rename_final $PDBBIND_TRAIN $PDBBIND_VAL
+
+wc -l $DATA_DIR/BioLiP-*_{train,val}.csv $DATA_DIR/PDBbind-*_{train,val}.csv
