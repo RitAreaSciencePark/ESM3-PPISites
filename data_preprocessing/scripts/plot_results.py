@@ -12,15 +12,14 @@ validation two).  Bar widths follow the square root of the protein
 counts, with one scale per dataset.  Rounded rectangles mark the structure
 filter (Foldseek), sharp rectangles the sequence filter (MMseqs2).
 
-The same script also draws the scatter figure of the Foldseek hits (6 x 5.8
-inches, one panel per dataset: a BioLiP train, b BioLiP validation, c
-PDBbind train, d PDBbind validation).  Every point is a hit: query-normalized
-TM-score on x and target-normalized TM-score on y.  Hits of proteins that
-were excluded by the filtering step (read from the removed-ids tables) are
-grey; the hits between included proteins are colored by -log10(E-value) on
-a shared heatmap.  Circles are hits against ZK448, triangles hits of the
-validation split against its train split; dashed lines mark the TM-score
-threshold (read from pipeline.json).
+The same script also draws two scatter figures of the Foldseek hits, one
+for the training splits and one for the validation splits (6 x 2.9 inches
+each, one panel per dataset: a BioLiP, b PDBbind).  Every point is a hit:
+query-normalized TM-score on x and target-normalized TM-score on y.  Hits of
+proteins excluded by the filtering step (read from the removed-ids tables)
+are grey; the hits between included proteins are colored by -log10(E-value)
+on a shared heatmap.  Dashed lines mark the TM-score threshold (read from
+pipeline.json).
 """
 import argparse
 import json
@@ -72,10 +71,12 @@ HIT_COLUMNS = ["query", "target", "aligned_tm", "query_tm", "target_tm",
                "e_value"]
 DISCARDED_COLOR = "gray"
 STRUCTURE_SUFFIX = "_esm3"             # added to the ids in the hit tables
-MARKERS = {"ZK448": "o", "train": "^"}
 E_MIN, E_MAX = -1.0, 45.0               # -log10(E-value) clip limits
 MAX_RETAINED = 20000                    # retained points drawn per table
-SCATTER_SIZE = (6.0, 5.8)               # inches, final size
+PANEL_SIDE = 1.95                       # inches, side of each square panel
+PANEL_LEFT, PANEL_GAP = 0.5, 0.55       # inches: left margin, between panels
+PANEL_BOTTOM, PANEL_TOP = 0.65, 0.3     # inches: below (legend) and above
+SCATTER_SIZE = (6.0, PANEL_BOTTOM + PANEL_SIDE + PANEL_TOP)  # inches, final
 SCATTER_CMAP = "viridis"                # heatmap of the kept hits
 C_MAX = 5.0                             # heatmap top, most kept hits are below
 SEED = 0
@@ -369,12 +370,12 @@ def draw_scatter_panel(ax: Axes, letter: str, title: str, tables: dict,
         kept = kept.sample(min(len(kept), MAX_RETAINED), random_state=SEED)
         kept = kept.sort_values("minus_log_e")
         ax.scatter(grey["query_tm"], grey["target_tm"], c=DISCARDED_COLOR,
-                   marker=MARKERS[partner], s=5, alpha=0.6, linewidths=0,
+                   marker="o", s=5, alpha=0.6, linewidths=0,
                    rasterized=True, zorder=1)
         mappable = ax.scatter(
             kept["query_tm"], kept["target_tm"], c=kept["minus_log_e"],
             cmap=SCATTER_CMAP, vmin=E_MIN, vmax=C_MAX,
-            marker=MARKERS[partner], s=5, alpha=0.7, linewidths=0,
+            marker="o", s=5, alpha=0.7, linewidths=0,
             rasterized=True, zorder=2)
         print(f"{title} vs {partner}: {len(grey)} of {len(hits)} hits "
               f"of excluded proteins")
@@ -388,65 +389,68 @@ def draw_scatter_panel(ax: Axes, letter: str, title: str, tables: dict,
     ax.set_xticks([0, 0.5, 1])
     ax.set_yticks([0, 0.5, 1])
     ax.tick_params(length=2, width=0.5)
-    ax.text(-0.28, 1.05, letter, transform=ax.transAxes, fontsize=9,
+    ax.text(-0.24, 1.05, letter, transform=ax.transAxes, fontsize=9,
             fontweight="bold", va="bottom")
     ax.set_title(title, pad=3)
     return mappable
 
 
 def draw_scatter_legends(figure, mappable: object, min_tm: float) -> None:
-    """Add the colorbar of the kept hits and the marker legend."""
+    """Add the colorbar of the included hits and the marker legend."""
+    width, height = SCATTER_SIZE
+    left = PANEL_LEFT + 2 * PANEL_SIDE + PANEL_GAP + 0.15
+    bottom = PANEL_BOTTOM + PANEL_SIDE * 0.1
     colorbar = figure.colorbar(mappable, cax=figure.add_axes(
-        [0.89, 0.25, 0.02, 0.5]), extend="max")
+        [left / width, bottom / height, 0.12 / width,
+         PANEL_SIDE * 0.8 / height]), extend="max")
     colorbar.set_label(r"$-\log_{10}E$ (included)")
     colorbar.outline.set_linewidth(0.5)
     colorbar.ax.tick_params(length=2, width=0.5)
-    handles = [
-        Line2D([], [], color=DISCARDED_COLOR, marker="o", ls="", ms=4,
-               label="excluded"),
-        Line2D([], [], color="black", marker="o", ls="", ms=4,
-               label="vs ZK448"),
-        Line2D([], [], color="black", marker="^", ls="", ms=4,
-               label="vs train"),
-        Line2D([], [], color="black", ls="--", lw=0.6,
-               label=f"qTM / tTM = {min_tm}")]
-    figure.legend(handles=handles, loc="lower center", ncol=4,
-                  frameon=False, bbox_to_anchor=(0.48, 0.0),
+    handles = [Line2D([], [], color=DISCARDED_COLOR, marker="o", ls="",
+                      ms=4, label="excluded")]
+    handles.append(Line2D([], [], color="black", ls="--", lw=0.6,
+                          label=f"qTM / tTM = {min_tm}"))
+    figure.legend(handles=handles, loc="lower center", ncol=len(handles),
+                  frameon=False,
+                  bbox_to_anchor=((PANEL_LEFT + PANEL_SIDE + PANEL_GAP / 2)
+                                  / width, 0.0),
                   columnspacing=1.5, handletextpad=0.3)
 
 
 def plot_scatter(m8_dir: Path, config_path: Path, datasets: list,
-                 output: Path) -> None:
-    """Draw the 2 x 2 scatter figure of the Foldseek hits and save it.
+                 split: str, output: Path) -> None:
+    """Draw the scatter figure of the Foldseek hits of one split and save it.
 
     datasets holds one (train removed tsv, validation removed tsv) pair per
-    dataset of the config, in the same order.
+    dataset of the config, in the same order; split is "train" or "val".
     """
     config = json.loads(config_path.read_text())
     min_tm = config["min_tm_score"]
+    kind = "validation" if split == "val" else "train"
     with plt.rc_context(SCATTER_STYLE):
-        figure, axes = plt.subplots(2, 2, figsize=SCATTER_SIZE)
+        figure = plt.figure(figsize=SCATTER_SIZE)
+        width, height = SCATTER_SIZE
+        axes = [figure.add_axes(
+            [(PANEL_LEFT + i * (PANEL_SIDE + PANEL_GAP)) / width,
+             PANEL_BOTTOM / height, PANEL_SIDE / width, PANEL_SIDE / height])
+            for i in range(len(config["datasets"]))]
         letters = iter(string.ascii_lowercase)
         mappable = None
-        for row, name in enumerate(config["datasets"]):
+        for ax, name, paths in zip(axes, config["datasets"], datasets):
             removed_train, removed_val = (read_removed(path)
-                                          for path in datasets[row])
-            for column, split in enumerate(("train", "val")):
-                query = f"{name}_{split}"
-                removed_query = removed_val if column else removed_train
-                tables = {"ZK448": read_hits(
-                    m8_dir / f"{query}_vs_{config['test_set']}_foldseek.m8")}
-                removed = {"ZK448": (removed_query, set())}
-                if split == "val":
-                    tables["train"] = read_hits(
-                        m8_dir / f"{query}_vs_{name}_train_foldseek.m8")
-                    removed["train"] = (removed_query, removed_train)
-                kind = "validation" if column else "train"
-                mappable = draw_scatter_panel(
-                    axes[row, column], next(letters),
-                    f"{name.split('-')[0]} {kind}", tables, removed, min_tm)
-        figure.subplots_adjust(left=0.09, right=0.86, top=0.94, bottom=0.14,
-                               wspace=0.15, hspace=0.35)
+                                          for path in paths)
+            removed_query = removed_val if split == "val" else removed_train
+            query = f"{name}_{split}"
+            tables = {"ZK448": read_hits(
+                m8_dir / f"{query}_vs_{config['test_set']}_foldseek.m8")}
+            removed = {"ZK448": (removed_query, set())}
+            if split == "val":
+                tables["train"] = read_hits(
+                    m8_dir / f"{query}_vs_{name}_train_foldseek.m8")
+                removed["train"] = (removed_query, removed_train)
+            mappable = draw_scatter_panel(
+                ax, next(letters), f"{name.split('-')[0]} {kind}", tables,
+                removed, min_tm)
         draw_scatter_legends(figure, mappable, min_tm)
         figure.savefig(output, dpi=300)
     print(f"saved {output}")
@@ -465,8 +469,10 @@ def parse_args() -> argparse.Namespace:
                         help="external benchmark CSV (ZK448)")
     parser.add_argument("--output", type=Path, required=True,
                         help="output image of the sankey plot (png)")
-    parser.add_argument("--scatter-output", type=Path, required=True,
-                        help="output image of the Foldseek scatter (png)")
+    parser.add_argument("--scatter-train-output", type=Path, required=True,
+                        help="output image of the train Foldseek scatter")
+    parser.add_argument("--scatter-val-output", type=Path, required=True,
+                        help="output image of the validation scatter")
     parser.add_argument("--m8-dir", type=Path, required=True,
                         help="folder with the Foldseek hit tables")
     parser.add_argument("--config", type=Path, required=True,
@@ -475,7 +481,7 @@ def parse_args() -> argparse.Namespace:
 
 
 def main() -> None:
-    """Draw the sankey plot and the scatter plot and save both figures."""
+    """Draw the sankey plot and the two scatter plots and save them."""
     announce("plot_results.py")
     args = parse_args()
     test_size = len(read_ids(args.test_csv))
@@ -505,8 +511,10 @@ def main() -> None:
     print(f"saved {args.output}")
     removed_paths = [(Path(paths[1]), Path(paths[3]))
                      for _, *paths in args.dataset]
-    plot_scatter(args.m8_dir, args.config, removed_paths,
-                 args.scatter_output)
+    plot_scatter(args.m8_dir, args.config, removed_paths, "train",
+                 args.scatter_train_output)
+    plot_scatter(args.m8_dir, args.config, removed_paths, "val",
+                 args.scatter_val_output)
 
 
 if __name__ == "__main__":

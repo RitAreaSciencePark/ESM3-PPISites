@@ -36,4 +36,4 @@ Steps 01 and 03 compute the hits and save them (`m8_files/`, one table per query
 
 Step 05 (`scripts/plot_results.py`) draws `dataset_sankey.png` from the csv files and the removed-ids tables. It follows `remove_overlap_from`: with `validation` the train flow has the ZK448 rows and the validation flow has the train and ZK448 rows; with `training` the two flows swap. Each removed protein is shown at the first step that flags it (MMseqs2 steps first, then Foldseek).
 
-The same step also draws `foldseek_scatter.png`: a 2D scatter of the Foldseek hits of the four datasets (x query TM-score, y target TM-score). Hits that pass the removal rule of `config/pipeline.json` are grey; the kept hits are colored by -log10 E-value (heatmap, capped at 5).
+The same step also draws `foldseek_scatter_train.png` and `foldseek_scatter_validation.png`: 2D scatters of the Foldseek hits of the train and validation splits of both datasets (x query TM-score, y target TM-score). Hits that pass the removal rule of `config/pipeline.json` are grey; the kept hits are colored by -log10 E-value (heatmap, capped at 5).

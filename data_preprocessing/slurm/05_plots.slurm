@@ -11,10 +11,10 @@
 
 
 # Step 5: Plots of the results: Sankey plot of the dataset sizes along the pipeline -> data_preprocessing/dataset_sankey.png
-#         and scatter of the Foldseek hits (x qTM, y tTM, color E-value) -> data_preprocessing/foldseek_scatter.png
+#         and scatter of the Foldseek hits (x qTM, y tTM, color E-value) -> data_preprocessing/foldseek_scatter_train.png and foldseek_scatter_validation.png
 #
 # CLI syntax:
-#   plot_results.py --output PNG --scatter-output PNG --m8-dir DIR --config JSON --test-csv CSV
+#   plot_results.py --output PNG --scatter-train-output PNG --scatter-val-output PNG --m8-dir DIR --config JSON --test-csv CSV
 #                  --dataset NAME TRAIN_INITIAL_CSV TRAIN_REMOVED_TSV VAL_INITIAL_CSV VAL_REMOVED_TSV [--dataset ...]
 
 set -e
@@ -59,7 +59,7 @@ PDBBIND_VAL=PDBbind-1409_val
 cd "$WORK_DIR"
 
 python $SCRIPTS_DIR/plot_results.py --output $PREPROC_DIR/dataset_sankey.png \
-  --scatter-output $PREPROC_DIR/foldseek_scatter.png --m8-dir $PREPROC_DIR/m8_files --config $CONFIG_FILE --test-csv $INITIAL_DATASET_DIR/$TEST_SET.csv \
+  --scatter-train-output $PREPROC_DIR/foldseek_scatter_train.png --scatter-val-output $PREPROC_DIR/foldseek_scatter_validation.png --m8-dir $PREPROC_DIR/m8_files --config $CONFIG_FILE --test-csv $INITIAL_DATASET_DIR/$TEST_SET.csv \
   --dataset BioLiP \
     $INITIAL_DATASET_DIR/${BIOLIP_TRAIN}.csv $REMOVED_DIR/${BIOLIP_TRAIN}_removed.tsv \
     $INITIAL_DATASET_DIR/${BIOLIP_VAL}.csv $REMOVED_DIR/${BIOLIP_VAL}_removed.tsv \
