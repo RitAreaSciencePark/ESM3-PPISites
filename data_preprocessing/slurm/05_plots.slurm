@@ -11,7 +11,7 @@
 
 
 # Step 5: Plots of the results: Sankey plot of the dataset sizes along the pipeline -> data_preprocessing/dataset_sankey.png
-#         and 3D scatter of the Foldseek hits (E-value, qTM, tTM) -> data_preprocessing/foldseek_scatter.png
+#         and scatter of the Foldseek hits (x qTM, y tTM, color E-value) -> data_preprocessing/foldseek_scatter.png
 #
 # CLI syntax:
 #   plot_results.py --output PNG --scatter-output PNG --m8-dir DIR --config JSON --test-csv CSV

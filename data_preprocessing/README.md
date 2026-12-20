@@ -18,22 +18,22 @@ Final sizes with `remove_overlap_from = validation`: BioLiP 3433 train and 73 va
 
 **Added to the original protocol:** the original pipeline screened only the train sets against the external benchmark. Here the validation sets are screened against ZK448 too, with the same two tools (e.g. the PDBbind validation entry `3G7Z_B` has the same sequence as the ZK448 entry `P62554`). The structure threshold uses both normalizations (query or target).
 
-To run the pipeline copy `.env.example` to `.env` in the repository root, set `HF_TOKEN` and edit `config/pipeline.json` if needed. Then run, one step after the previous one has finished (`sbatch --dependency=afterok:<jobid>` chains them):
+To run the pipeline copy `.env.example` to `.env` in the repository root, set `HF_TOKEN` and edit `config/pipeline.json` if needed. Then run the commands below: all steps are chained with `--dependency=afterok` (01 and 02 wait for the setup 00, 03 waits for 02, 04 for 01 and 03, 05 for 04). Structures, binaries and the model cache are kept in `data_preprocessing/work/` (git-ignored; set by `work_dir` in `config/pipeline.json`).
 
 Run everything from the repository root (where `.git` is):
 
 ```
 mkdir -p logs/data_preprocessing
-bash data_preprocessing/slurm/00_setup.slurm
-sbatch data_preprocessing/slurm/01_mmseqs_hits.slurm
-sbatch data_preprocessing/slurm/02_esm3.slurm
-sbatch data_preprocessing/slurm/03_foldseek_hits.slurm
-sbatch data_preprocessing/slurm/04_filter.slurm
-sbatch data_preprocessing/slurm/05_plots.slurm
+J0=$(sbatch --parsable data_preprocessing/slurm/00_setup.slurm)
+J1=$(sbatch --parsable --dependency=afterok:$J0 data_preprocessing/slurm/01_mmseqs_hits.slurm)
+J2=$(sbatch --parsable --dependency=afterok:$J0 data_preprocessing/slurm/02_esm3.slurm)
+J3=$(sbatch --parsable --dependency=afterok:$J2 data_preprocessing/slurm/03_foldseek_hits.slurm)
+J4=$(sbatch --parsable --dependency=afterok:$J1:$J3 data_preprocessing/slurm/04_filter.slurm)
+sbatch --dependency=afterok:$J4 data_preprocessing/slurm/05_plots.slurm
 ```
 
 Steps 01 and 03 compute the hits and save them (`m8_files/`, one table per query-target pair and tool). Step 01 runs the same MMseqs2 commands as the original `mmseq2_clean_leakage.sh` (`createdb`, `search -s 9 --min-seq-id 0.25`, `convertalis`), but keeps the matches table that the original script deleted. Step 03 saves all Foldseek hits. Step 04 (`scripts/filter_hits.py`) removes the proteins listed in the MMseqs2 tables and those above the Foldseek thresholds of `config/pipeline.json`, writes the final csv files in `data/` and, in `removed_ids/`, the removed proteins with tool and partner set. The Foldseek thresholds and `remove_overlap_from` can therefore be changed without recomputing the hits.
 
 Step 05 (`scripts/plot_results.py`) draws `dataset_sankey.png` from the csv files and the removed-ids tables. It follows `remove_overlap_from`: with `validation` the train flow has the ZK448 rows and the validation flow has the train and ZK448 rows; with `training` the two flows swap. Each removed protein is shown at the first step that flags it (MMseqs2 steps first, then Foldseek).
 
-The same step also draws `foldseek_scatter.png`: a 3D scatter of the Foldseek hits (-log10 E-value, query TM-score, target TM-score) of the four datasets, with the hits that pass the removal rule of `config/pipeline.json` in grey and the others in the dataset color.
+The same step also draws `foldseek_scatter.png`: a 2D scatter of the Foldseek hits of the four datasets (x query TM-score, y target TM-score). Hits that pass the removal rule of `config/pipeline.json` are grey; the kept hits are colored by -log10 E-value (heatmap, capped at 5).

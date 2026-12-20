@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sankey plot of the dataset sizes and 3D scatter plot of the Foldseek hits.
+"""Sankey plot of the dataset sizes and 2D scatter plot of the Foldseek hits.
 
 One plot per dataset: the train flow (mirrored, on the left) and the
 validation flow (on the right).  Bars are horizontal and rows go from top
@@ -12,15 +12,15 @@ validation two).  Bar widths follow the square root of the protein
 counts, with one scale per dataset.  Rounded rectangles mark the structure
 filter (Foldseek), sharp rectangles the sequence filter (MMseqs2).
 
-The same script also draws the scatter figure of the Foldseek hits (6 x 6
+The same script also draws the scatter figure of the Foldseek hits (6 x 5.8
 inches, one panel per dataset: a BioLiP train, b BioLiP validation, c
-PDBbind train, d PDBbind validation).  Every point is a hit: -log10(E-value)
-on x, query-normalized TM-score on y and target-normalized TM-score on z.
-Hits that pass the removal rule of the filtering step (E-value below the
-maximum and query- or target-TM-score above the minimum, read from
-pipeline.json) are grey, the others take the color of the dataset.  Circles
-are hits against ZK448, triangles hits of the validation split against its
-train split; dashed outlines mark the thresholds.
+PDBbind train, d PDBbind validation).  Every point is a hit: query-normalized
+TM-score on x and target-normalized TM-score on y.  Hits that pass the
+removal rule of the filtering step (E-value below the maximum and query- or
+target-TM-score above the minimum, read from pipeline.json) are grey; the
+kept hits are colored by -log10(E-value) on a shared heatmap.  Circles are
+hits against ZK448, triangles hits of the validation split against its train
+split; dashed lines mark the TM-score threshold.
 """
 import argparse
 import json
@@ -72,19 +72,18 @@ HIT_COLUMNS = ["query", "target", "aligned_tm", "query_tm", "target_tm",
                "e_value"]
 DISCARDED_COLOR = "gray"
 MARKERS = {"ZK448": "o", "train": "^"}
-E_MIN, E_MAX = -1.0, 45.0               # -log10(E-value) axis limits
+E_MIN, E_MAX = -1.0, 45.0               # -log10(E-value) clip limits
 MAX_RETAINED = 20000                    # retained points drawn per table
-SCATTER_SIZE = (6.0, 6.0)               # inches, final size
-SCATTER_FONT_SIZE = 10
+SCATTER_SIZE = (6.0, 5.8)               # inches, final size
+SCATTER_CMAP = "viridis"                # heatmap of the kept hits
+C_MAX = 5.0                             # heatmap top, most kept hits are below
 SEED = 0
 SCATTER_STYLE = {
     "font.family": "sans-serif",
     "font.sans-serif": ["Arial", "Liberation Sans", "DejaVu Sans"],
-    "font.size": SCATTER_FONT_SIZE, "axes.labelsize": SCATTER_FONT_SIZE,
-    "axes.titlesize": SCATTER_FONT_SIZE,
-    "xtick.labelsize": SCATTER_FONT_SIZE - 1,
-    "ytick.labelsize": SCATTER_FONT_SIZE - 1,
-    "legend.fontsize": SCATTER_FONT_SIZE, "axes.linewidth": 0.5}
+    "font.size": 8, "axes.labelsize": 8, "axes.titlesize": 8,
+    "xtick.labelsize": 7, "ytick.labelsize": 7, "legend.fontsize": 7,
+    "axes.linewidth": 0.5}
 
 
 class RoundedPatch(Patch):
@@ -346,78 +345,64 @@ def is_discarded(hits: pd.DataFrame, min_tm: float,
         (hits["query_tm"] > min_tm) | (hits["target_tm"] > min_tm))
 
 
-def draw_thresholds(ax: Axes, min_tm: float, max_e: float) -> None:
-    """Outline the three threshold planes of the removal rule."""
-    log_e = -np.log10(max_e)
-    style = {"color": "black", "linestyle": "--", "linewidth": 0.4,
-             "alpha": 0.45}
-    ax.plot([log_e] * 5, [0, 1, 1, 0, 0], [0, 0, 1, 1, 0], **style)
-    ax.plot([E_MIN, E_MAX, E_MAX, E_MIN, E_MIN], [min_tm] * 5,
-            [0, 0, 1, 1, 0], **style)
-    ax.plot([E_MIN, E_MAX, E_MAX, E_MIN, E_MIN], [0, 0, 1, 1, 0],
-            [min_tm] * 5, **style)
-
-
-def draw_hits(ax: Axes, hits: pd.DataFrame, partner: str, color: str,
-              min_tm: float, max_e: float) -> tuple:
-    """Draw the hits of one table; return the (discarded, total) counts."""
-    discarded = is_discarded(hits, min_tm, max_e)
-    retained = hits[~discarded]
-    retained = retained.sample(min(len(retained), MAX_RETAINED),
-                               random_state=SEED)
-    for part, point_color, alpha in ((retained, color, 0.35),
-                                     (hits[discarded], DISCARDED_COLOR,
-                                      0.6)):
-        ax.scatter(part["minus_log_e"], part["query_tm"], part["target_tm"],
-                   c=point_color, marker=MARKERS[partner], s=4,
-                   alpha=alpha, linewidths=0, rasterized=True)
-    return int(discarded.sum()), len(hits)
-
-
 def draw_scatter_panel(ax: Axes, letter: str, title: str, tables: dict,
-                       color: str, min_tm: float, max_e: float) -> None:
-    """Draw one dataset panel from its {partner: hit table} dictionary."""
-    draw_thresholds(ax, min_tm, max_e)
+                       min_tm: float, max_e: float) -> object:
+    """Draw one dataset panel from its {partner: hit table} dictionary.
+
+    Returns the heatmap artist of the kept hits (used for the colorbar).
+    """
+    mappable = None
     for partner, hits in tables.items():
-        flagged, total = draw_hits(ax, hits, partner, color, min_tm, max_e)
-        print(f"{title} vs {partner}: {flagged} of {total} hits discarded")
-    ax.set_xlabel(r"$-\log_{10}E$", labelpad=-6)
-    ax.set_ylabel("qTM", labelpad=-2)
-    ax.set_zlabel("tTM", labelpad=6)
-    ax.set_xlim(E_MIN, E_MAX)
+        discarded = is_discarded(hits, min_tm, max_e)
+        grey = hits[discarded]
+        kept = hits[~discarded]
+        kept = kept.sample(min(len(kept), MAX_RETAINED), random_state=SEED)
+        kept = kept.sort_values("minus_log_e")
+        ax.scatter(grey["query_tm"], grey["target_tm"], c=DISCARDED_COLOR,
+                   marker=MARKERS[partner], s=5, alpha=0.6, linewidths=0,
+                   rasterized=True, zorder=2)
+        mappable = ax.scatter(
+            kept["query_tm"], kept["target_tm"], c=kept["minus_log_e"],
+            cmap=SCATTER_CMAP, vmin=E_MIN, vmax=C_MAX,
+            marker=MARKERS[partner], s=5, alpha=0.7, linewidths=0,
+            rasterized=True, zorder=1)
+        print(f"{title} vs {partner}: {len(grey)} of {len(hits)} hits "
+              f"discarded")
+    for line in (ax.axvline, ax.axhline):
+        line(min_tm, color="black", ls="--", lw=0.5, alpha=0.5, zorder=3)
+    ax.set_xlim(0, 1)
     ax.set_ylim(0, 1)
-    ax.set_zlim(0, 1)
-    ax.set_xticks([0, 20, 40])
+    ax.set_aspect("equal")
+    ax.set_xlabel("qTM")
+    ax.set_ylabel("tTM")
+    ax.set_xticks([0, 0.5, 1])
     ax.set_yticks([0, 0.5, 1])
-    ax.set_yticklabels(["0", "0.5", "1"])
-    ax.set_zticks([0, 0.5, 1])
-    ax.set_zticklabels(["0", "0.5", "1"])
-    ax.tick_params(pad=-4, length=2, width=0.5,
-                   labelsize=SCATTER_FONT_SIZE - 1)
-    ax.set_box_aspect((1.15, 1, 0.9), zoom=0.86)
-    ax.set_facecolor("none")
-    ax.zaxis.set_tick_params(pad=4)
-    ax.yaxis.set_tick_params(pad=-6)
-    ax.view_init(elev=20, azim=-58)
-    for axis in (ax.xaxis, ax.yaxis, ax.zaxis):
-        axis.set_pane_color((1, 1, 1, 0))
-        axis._axinfo["grid"].update(color="0.85", linewidth=0.4)
-    ax.text2D(0.02, 0.96, letter, transform=ax.transAxes, fontsize=14,
-              fontweight="bold", va="top")
-    ax.text2D(0.5, 0.97, title, transform=ax.transAxes, ha="center",
-              va="top")
+    ax.tick_params(length=2, width=0.5)
+    ax.text(-0.28, 1.05, letter, transform=ax.transAxes, fontsize=9,
+            fontweight="bold", va="bottom")
+    ax.set_title(title, pad=3)
+    return mappable
 
 
-def scatter_legend_handles(colors: list, names: list) -> list:
-    """Return the legend entries of the scatter figure."""
-    def entry(color: str, marker: str, label: str) -> Line2D:
-        return Line2D([], [], color=color, marker=marker, linestyle="",
-                      markersize=6, label=label)
-    handles = [entry(DISCARDED_COLOR, "o", "discarded")]
-    handles += [entry(color, "o", f"retained, {name}")
-                for color, name in zip(colors, names)]
-    return handles + [entry("black", "o", "vs ZK448"),
-                      entry("black", "^", "vs train")]
+def draw_scatter_legends(figure, mappable: object, min_tm: float) -> None:
+    """Add the colorbar of the kept hits and the marker legend."""
+    colorbar = figure.colorbar(mappable, cax=figure.add_axes(
+        [0.89, 0.25, 0.02, 0.5]), extend="max")
+    colorbar.set_label(r"$-\log_{10}E$ (kept hits)")
+    colorbar.outline.set_linewidth(0.5)
+    colorbar.ax.tick_params(length=2, width=0.5)
+    handles = [
+        Line2D([], [], color=DISCARDED_COLOR, marker="o", ls="", ms=4,
+               label="discarded"),
+        Line2D([], [], color="black", marker="o", ls="", ms=4,
+               label="vs ZK448"),
+        Line2D([], [], color="black", marker="^", ls="", ms=4,
+               label="vs train"),
+        Line2D([], [], color="black", ls="--", lw=0.6,
+               label=f"qTM / tTM = {min_tm}")]
+    figure.legend(handles=handles, loc="lower center", ncol=4,
+                  frameon=False, bbox_to_anchor=(0.48, 0.0),
+                  columnspacing=1.5, handletextpad=0.3)
 
 
 def plot_scatter(m8_dir: Path, config_path: Path, output: Path) -> None:
@@ -425,8 +410,9 @@ def plot_scatter(m8_dir: Path, config_path: Path, output: Path) -> None:
     config = json.loads(config_path.read_text())
     min_tm, max_e = config["min_tm_score"], config["max_evalue"]
     with plt.rc_context(SCATTER_STYLE):
-        figure = plt.figure(figsize=SCATTER_SIZE)
+        figure, axes = plt.subplots(2, 2, figsize=SCATTER_SIZE)
         letters = iter(string.ascii_lowercase)
+        mappable = None
         for row, name in enumerate(config["datasets"]):
             for column, split in enumerate(("train", "val")):
                 query = f"{name}_{split}"
@@ -435,19 +421,13 @@ def plot_scatter(m8_dir: Path, config_path: Path, output: Path) -> None:
                 if split == "val":
                     tables["train"] = read_hits(
                         m8_dir / f"{query}_vs_{name}_train_foldseek.m8")
-                ax = figure.add_subplot(2, 2, 2 * row + column + 1,
-                                        projection="3d")
                 kind = "validation" if column else "train"
-                draw_scatter_panel(ax, next(letters),
-                                   f"{name.split('-')[0]} {kind}", tables,
-                                   DATASET_COLORS[row], min_tm, max_e)
-        names = [name.split("-")[0] for name in config["datasets"]]
-        figure.legend(
-            handles=scatter_legend_handles(DATASET_COLORS, names),
-            loc="lower center", ncol=3, frameon=False, columnspacing=1.2,
-            handletextpad=0.3)
-        figure.subplots_adjust(left=0.0, right=0.91, top=0.98, bottom=0.07,
-                               wspace=0.0, hspace=0.0)
+                mappable = draw_scatter_panel(
+                    axes[row, column], next(letters),
+                    f"{name.split('-')[0]} {kind}", tables, min_tm, max_e)
+        figure.subplots_adjust(left=0.09, right=0.86, top=0.94, bottom=0.14,
+                               wspace=0.15, hspace=0.35)
+        draw_scatter_legends(figure, mappable, min_tm)
         figure.savefig(output, dpi=300)
     print(f"saved {output}")
 
