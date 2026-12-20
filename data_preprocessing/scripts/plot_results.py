@@ -15,12 +15,12 @@ filter (Foldseek), sharp rectangles the sequence filter (MMseqs2).
 The same script also draws the scatter figure of the Foldseek hits (6 x 5.8
 inches, one panel per dataset: a BioLiP train, b BioLiP validation, c
 PDBbind train, d PDBbind validation).  Every point is a hit: query-normalized
-TM-score on x and target-normalized TM-score on y.  Hits that pass the
-removal rule of the filtering step (E-value below the maximum and query- or
-target-TM-score above the minimum, read from pipeline.json) are grey; the
-kept hits are colored by -log10(E-value) on a shared heatmap.  Circles are
-hits against ZK448, triangles hits of the validation split against its train
-split; dashed lines mark the TM-score threshold.
+TM-score on x and target-normalized TM-score on y.  Hits of proteins that
+were excluded by the filtering step (read from the removed-ids tables) are
+grey; the hits between included proteins are colored by -log10(E-value) on
+a shared heatmap.  Circles are hits against ZK448, triangles hits of the
+validation split against its train split; dashed lines mark the TM-score
+threshold (read from pipeline.json).
 """
 import argparse
 import json
@@ -71,6 +71,7 @@ THRESHOLDS = ("Thresholds: MMseqs2 identity > 25% (E < 1e-3); "
 HIT_COLUMNS = ["query", "target", "aligned_tm", "query_tm", "target_tm",
                "e_value"]
 DISCARDED_COLOR = "gray"
+STRUCTURE_SUFFIX = "_esm3"             # added to the ids in the hit tables
 MARKERS = {"ZK448": "o", "train": "^"}
 E_MIN, E_MAX = -1.0, 45.0               # -log10(E-value) clip limits
 MAX_RETAINED = 20000                    # retained points drawn per table
@@ -333,41 +334,50 @@ def read_hits(path: Path) -> pd.DataFrame:
     """Read a Foldseek hit table and add the -log10(E-value) column."""
     hits = pd.read_csv(path, sep="\t", header=None, names=HIT_COLUMNS,
                        usecols=range(len(HIT_COLUMNS)))
+    for column in ("query", "target"):
+        hits[column] = hits[column].str.replace(STRUCTURE_SUFFIX, "",
+                                                regex=False)
     hits["minus_log_e"] = np.clip(
         -np.log10(hits["e_value"].clip(lower=1e-300)), E_MIN, E_MAX)
     return hits
 
 
-def is_discarded(hits: pd.DataFrame, min_tm: float,
-                 max_e: float) -> pd.Series:
-    """Tell which hits pass the removal rule of the filtering step."""
-    return (hits["e_value"] < max_e) & (
-        (hits["query_tm"] > min_tm) | (hits["target_tm"] > min_tm))
+def read_removed(removed_tsv: Path) -> set:
+    """Read the ids of the proteins excluded from a split."""
+    return set(pd.read_csv(removed_tsv, sep="\t", dtype=str)["id"])
+
+
+def included_hits(hits: pd.DataFrame, removed_query: set,
+                  removed_target: set) -> pd.Series:
+    """Tell which hits join two proteins that stay in their datasets."""
+    return ~(hits["query"].isin(removed_query)
+             | hits["target"].isin(removed_target))
 
 
 def draw_scatter_panel(ax: Axes, letter: str, title: str, tables: dict,
-                       min_tm: float, max_e: float) -> object:
+                       removed: dict, min_tm: float) -> object:
     """Draw one dataset panel from its {partner: hit table} dictionary.
 
-    Returns the heatmap artist of the kept hits (used for the colorbar).
+    removed maps each partner to the (query, target) sets of excluded ids.
+    Returns the heatmap artist of the included hits (used for the colorbar).
     """
     mappable = None
     for partner, hits in tables.items():
-        discarded = is_discarded(hits, min_tm, max_e)
-        grey = hits[discarded]
-        kept = hits[~discarded]
+        included = included_hits(hits, *removed[partner])
+        grey = hits[~included]
+        kept = hits[included]
         kept = kept.sample(min(len(kept), MAX_RETAINED), random_state=SEED)
         kept = kept.sort_values("minus_log_e")
         ax.scatter(grey["query_tm"], grey["target_tm"], c=DISCARDED_COLOR,
                    marker=MARKERS[partner], s=5, alpha=0.6, linewidths=0,
-                   rasterized=True, zorder=2)
+                   rasterized=True, zorder=1)
         mappable = ax.scatter(
             kept["query_tm"], kept["target_tm"], c=kept["minus_log_e"],
             cmap=SCATTER_CMAP, vmin=E_MIN, vmax=C_MAX,
             marker=MARKERS[partner], s=5, alpha=0.7, linewidths=0,
-            rasterized=True, zorder=1)
+            rasterized=True, zorder=2)
         print(f"{title} vs {partner}: {len(grey)} of {len(hits)} hits "
-              f"discarded")
+              f"of excluded proteins")
     for line in (ax.axvline, ax.axhline):
         line(min_tm, color="black", ls="--", lw=0.5, alpha=0.5, zorder=3)
     ax.set_xlim(0, 1)
@@ -388,12 +398,12 @@ def draw_scatter_legends(figure, mappable: object, min_tm: float) -> None:
     """Add the colorbar of the kept hits and the marker legend."""
     colorbar = figure.colorbar(mappable, cax=figure.add_axes(
         [0.89, 0.25, 0.02, 0.5]), extend="max")
-    colorbar.set_label(r"$-\log_{10}E$ (kept hits)")
+    colorbar.set_label(r"$-\log_{10}E$ (included)")
     colorbar.outline.set_linewidth(0.5)
     colorbar.ax.tick_params(length=2, width=0.5)
     handles = [
         Line2D([], [], color=DISCARDED_COLOR, marker="o", ls="", ms=4,
-               label="discarded"),
+               label="excluded"),
         Line2D([], [], color="black", marker="o", ls="", ms=4,
                label="vs ZK448"),
         Line2D([], [], color="black", marker="^", ls="", ms=4,
@@ -405,26 +415,36 @@ def draw_scatter_legends(figure, mappable: object, min_tm: float) -> None:
                   columnspacing=1.5, handletextpad=0.3)
 
 
-def plot_scatter(m8_dir: Path, config_path: Path, output: Path) -> None:
-    """Draw the 2 x 2 scatter figure of the Foldseek hits and save it."""
+def plot_scatter(m8_dir: Path, config_path: Path, datasets: list,
+                 output: Path) -> None:
+    """Draw the 2 x 2 scatter figure of the Foldseek hits and save it.
+
+    datasets holds one (train removed tsv, validation removed tsv) pair per
+    dataset of the config, in the same order.
+    """
     config = json.loads(config_path.read_text())
-    min_tm, max_e = config["min_tm_score"], config["max_evalue"]
+    min_tm = config["min_tm_score"]
     with plt.rc_context(SCATTER_STYLE):
         figure, axes = plt.subplots(2, 2, figsize=SCATTER_SIZE)
         letters = iter(string.ascii_lowercase)
         mappable = None
         for row, name in enumerate(config["datasets"]):
+            removed_train, removed_val = (read_removed(path)
+                                          for path in datasets[row])
             for column, split in enumerate(("train", "val")):
                 query = f"{name}_{split}"
+                removed_query = removed_val if column else removed_train
                 tables = {"ZK448": read_hits(
                     m8_dir / f"{query}_vs_{config['test_set']}_foldseek.m8")}
+                removed = {"ZK448": (removed_query, set())}
                 if split == "val":
                     tables["train"] = read_hits(
                         m8_dir / f"{query}_vs_{name}_train_foldseek.m8")
+                    removed["train"] = (removed_query, removed_train)
                 kind = "validation" if column else "train"
                 mappable = draw_scatter_panel(
                     axes[row, column], next(letters),
-                    f"{name.split('-')[0]} {kind}", tables, min_tm, max_e)
+                    f"{name.split('-')[0]} {kind}", tables, removed, min_tm)
         figure.subplots_adjust(left=0.09, right=0.86, top=0.94, bottom=0.14,
                                wspace=0.15, hspace=0.35)
         draw_scatter_legends(figure, mappable, min_tm)
@@ -483,7 +503,10 @@ def main() -> None:
     draw_legends(figure, names, figure_height)
     figure.savefig(args.output, dpi=300)
     print(f"saved {args.output}")
-    plot_scatter(args.m8_dir, args.config, args.scatter_output)
+    removed_paths = [(Path(paths[1]), Path(paths[3]))
+                     for _, *paths in args.dataset]
+    plot_scatter(args.m8_dir, args.config, removed_paths,
+                 args.scatter_output)
 
 
 if __name__ == "__main__":
