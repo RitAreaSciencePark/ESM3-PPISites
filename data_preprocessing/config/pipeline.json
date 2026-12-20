@@ -1,5 +1,5 @@
 {
-  "work_dir": "../preproc_work",
+  "work_dir": "data_preprocessing/work",
   "conda_env": "ppi",
   "python_version": "3.11",
   "datasets": ["BioLiP-3693", "PDBbind-1409"],
