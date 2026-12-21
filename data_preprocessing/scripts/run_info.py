@@ -14,6 +14,7 @@ def announce(script_name: str) -> None:
     print(f"[PYTHON-INFO] {script_name} started")
 
     def final_log() -> None:
+        """Print the elapsed time and peak memory."""
         peak_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
         elapsed = time.time() - start_time
         print(f"[PYTHON-INFO] {script_name} finished in {elapsed:.1f} s | "

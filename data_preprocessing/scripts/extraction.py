@@ -15,6 +15,7 @@ import torch
 from esm.models.esm3 import ESM3
 from esm.sdk.api import ESMProtein, GenerationConfig
 from tqdm import tqdm
+
 from run_info import announce
 
 MODEL_NAME = "esm3-open"

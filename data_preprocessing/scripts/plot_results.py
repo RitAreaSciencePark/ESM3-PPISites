@@ -32,10 +32,14 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from matplotlib.axes import Axes
+from matplotlib.figure import Figure
+from matplotlib.legend import Legend
 from matplotlib.legend_handler import HandlerPatch
 from matplotlib.lines import Line2D
 from matplotlib.patches import FancyBboxPatch, Patch, PathPatch, Rectangle
 from matplotlib.path import Path as CurvePath
+from matplotlib.transforms import Transform
+
 from run_info import announce
 
 MMSEQS_RED = "#8b1a1a"
@@ -95,8 +99,9 @@ class RoundedPatch(Patch):
 class RoundedHandler(HandlerPatch):
     """Legend handler that draws a rounded rectangle."""
 
-    def create_artists(self, legend, orig_handle, xdescent, ydescent,
-                       width, height, fontsize, trans):
+    def create_artists(self, legend: Legend, orig_handle: Patch, xdescent: float,
+                       ydescent: float, width: float, height: float, fontsize: float,
+                       trans: Transform) -> list[FancyBboxPatch]:
         """Return a rounded rectangle with the handle color."""
         rounding = height * 0.45
         patch = FancyBboxPatch(
@@ -157,6 +162,7 @@ class Canvas:
 
     def __init__(self, axes: Axes, x_range: float, y_range: float,
                  width_in: float, height_in: float) -> None:
+        """Store the axes and the data units per inch of each direction."""
         self.axes = axes
         self.x_per_inch = x_range / width_in
         self.y_per_inch = y_range / height_in
@@ -206,12 +212,15 @@ def draw_flow(canvas: Canvas, anchor: float, side: int, flow: Flow,
     connector_start = {}
 
     def at(value: float) -> float:
+        """Return the x position of a distance from the anchor."""
         return anchor + side * value
 
     def span(start: float, width: float) -> tuple:
+        """Return the left x position and the width of a bar."""
         return min(at(start), at(start + width)), width
 
     def write_count(row: int, width: float, count: int) -> None:
+        """Write the count in the bar if it fits."""
         text_width = (0.065 * len(str(count)) + 0.05) * canvas.x_per_inch
         if width >= text_width:
             axes.text(at(width / 2), -row, str(count), ha="center",
@@ -268,7 +277,7 @@ def draw_flow(canvas: Canvas, anchor: float, side: int, flow: Flow,
                   fontsize=BOX_FONT_SIZE)
 
 
-def draw_dataset(figure, bottom: float, name: str, color: str,
+def draw_dataset(figure: Figure, bottom: float, name: str, color: str,
                  train: Flow, validation: Flow, figure_height: float) -> None:
     """Draw the train and validation flows of one dataset in one axes."""
     scale = height(train.sizes[0])
@@ -299,7 +308,7 @@ def draw_dataset(figure, bottom: float, name: str, color: str,
     axes.axis("off")
 
 
-def draw_legends(figure, names: list, figure_height: float) -> None:
+def draw_legends(figure: Figure, names: list, figure_height: float) -> None:
     """Add the dataset legend and the removal legend at the bottom."""
     dataset_handles = [Patch(fc=DATASET_COLORS[i], label=name, **EDGE)
                        for i, name in enumerate(names)]
@@ -395,7 +404,7 @@ def draw_scatter_panel(ax: Axes, letter: str, title: str, tables: dict,
     return mappable
 
 
-def draw_scatter_legends(figure, mappable: object, min_tm: float) -> None:
+def draw_scatter_legends(figure: Figure, mappable: object, min_tm: float) -> None:
     """Add the colorbar of the included hits and the marker legend."""
     width, height = SCATTER_SIZE
     left = PANEL_LEFT + 2 * PANEL_SIDE + PANEL_GAP + 0.15

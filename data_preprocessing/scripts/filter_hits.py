@@ -16,6 +16,7 @@ import csv
 from pathlib import Path
 
 import pandas as pd
+
 from run_info import announce
 
 SEQUENCE_COLUMNS = ["query", "target"]   # first columns of the matches table

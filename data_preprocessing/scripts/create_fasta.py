@@ -1,20 +1,21 @@
 #!/usr/bin/env python3
-import sys
-import os
-import pandas as pd
 import argparse
+import os
+import sys
+
+import pandas as pd
+
 from run_info import announce
 
-def load_data(file_path):
-    """
-    Loads a CSV file and normalizes columns to 'id' and 'sequence'.
-    """
+
+def load_data(file_path: str) -> pd.DataFrame:
+    """Load a CSV file and normalize its columns to 'id' and 'sequence'."""
     try:
         df = pd.read_csv(file_path)
-        
+
         mapping = {
-            'uniprot_id': 'id', 
-            'pdb_id': 'id', 
+            'uniprot_id': 'id',
+            'pdb_id': 'id',
             'sequence': 'sequence'
         }
         df = df.rename(columns=mapping)
@@ -24,18 +25,15 @@ def load_data(file_path):
             if 'id' not in df.columns:
                 df = pd.read_csv(file_path, header=None)
                 df.columns = ['id', 'sequence', 'labels']
-            
+
         return df
 
     except Exception as e:
         raise RuntimeError(f"Error processing CSV {file_path}: {e}")
 
 
-def save_fasta(df, output_path):
-    """
-    Writes a pandas DataFrame to a FASTA file.
-    Expects 'id' and 'sequence' columns.
-    """
+def save_fasta(df: pd.DataFrame, output_path: str) -> None:
+    """Write a DataFrame with 'id' and 'sequence' columns to a FASTA file."""
     with open(output_path, 'w') as f:
         for _, row in df.iterrows():
             # Clean the sequence string
@@ -43,38 +41,31 @@ def save_fasta(df, output_path):
             # Write FASTA format
             f.write(f">{row['id']}\n{clean_seq}\n")
 
-def convert_file(input_path, output_dir="fastas"):
-    """
-    1. Reads input CSV
-    2. Creates output directory
-    3. Writes FASTA file
-    
-    Returns the path to the created file.
-    """
+def convert_file(input_path: str, output_dir: str = "fastas") -> str:
+    """Convert a CSV file to FASTA in output_dir and return the path of the FASTA file."""
     #Prepare output path
     if not os.path.exists(input_path):
         raise FileNotFoundError(f"Input file not found: {input_path}")
 
     os.makedirs(output_dir, exist_ok=True)
-    
+
     base_name = os.path.basename(input_path).rsplit('.', 1)[0]
     output_file = os.path.join(output_dir, f"{base_name}.fasta")
 
     #load and save data
     df = load_data(input_path)
     save_fasta(df, output_file)
-    
+
     return output_file
 
-def main():
-    """
-    Main function to handle CLI arguments.
-    """
+def main() -> None:
+    """Parse the CLI arguments and convert the input file."""
     announce("create_fasta.py")
     parser = argparse.ArgumentParser(description="Convert CSV protein data to FASTA format.")
     parser.add_argument("input_file", help="Path to the input .csv file")
-    parser.add_argument("--output-dir", "-o", default="fastas", help="Directory to save output files (default: fastas)")
-    
+    parser.add_argument("--output-dir", "-o", default="fastas",
+                        help="Directory to save output files (default: fastas)")
+
     args = parser.parse_args()
 
     try:

@@ -21,6 +21,7 @@ class RowParser(HTMLParser):
     """Collect the text of the cells of every table row."""
 
     def __init__(self) -> None:
+        """Start with no rows and no open cell."""
         super().__init__()
         self.rows: list[list[str]] = []
         self._row: list[str] = []
