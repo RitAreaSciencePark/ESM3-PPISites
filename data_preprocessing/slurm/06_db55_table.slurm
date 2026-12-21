@@ -4,8 +4,8 @@
 #SBATCH --nodes=1
 #SBATCH --ntasks-per-node=1
 #SBATCH --cpus-per-task=1
-#SBATCH --mem=4G
-#SBATCH --time=01:00:00
+#SBATCH --mem=2G
+#SBATCH --time=00:30:00
 #SBATCH --output=logs/data_preprocessing/log_db55_%j.out
 #SBATCH --error=logs/data_preprocessing/log_db55_%j.err
 

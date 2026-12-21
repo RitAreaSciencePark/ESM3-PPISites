@@ -40,11 +40,12 @@ Step 05 (`scripts/plot_results.py`) draws `dataset_sankey.png` from the csv file
 
 The same step also draws `foldseek_scatter_train.png` and `foldseek_scatter_validation.png`: 2D scatters of the Foldseek hits of the train and validation splits of both datasets (x query TM-score, y target TM-score). Hits that pass the removal rule of `config/pipeline.json` are grey; the kept hits are colored by -log10 E-value (heatmap, capped at 5).
 
-Docking Benchmark 5.5 jobs (run from the repository root, after the commands above in the same shell so that `$J1`, `$J2` and `$J4` are set; step 06 itself does not depend on them):
+Docking Benchmark 5.5 jobs (run from the repository root). Step 06 does not depend on the steps above. Step 07 needs steps 01, 02 and 04 to be finished: if they are still running in the same shell, their job ids (`$J1`, `$J2`, `$J4`) are added to the dependency; if they are already finished (or the variables are not set), only step 06 is waited for:
 
 ```
 J6=$(sbatch --parsable data_preprocessing/slurm/06_db55_table.slurm)
-sbatch --dependency=afterok:$J1:$J2:$J4:$J6 data_preprocessing/slurm/07_db55_filter.slurm
+DEPENDENCIES=$(printf ':%s' $J1 $J2 $J4 $J6)   # only the job ids that are set
+sbatch --dependency=afterok$DEPENDENCIES data_preprocessing/slurm/07_db55_filter.slurm
 ```
 
 Step 06 (independent of the steps above, needs internet) prepares the Docking Benchmark 5.5 cases: `scripts/db55_table.py` extracts the heterodimer cases from `initial_dataset/DB5_docking_benchmark_2026.html` into `initial_dataset/DB5.5_heterodimers.tsv` (cases with a non-empty `Multimer` column are dropped), and `scripts/db55_structures.py` downloads the mmCIF files of the bound complexes and of the two unbound structures and saves every involved chain as `db55_structures/chains/<PDB>_<chain>.pdb` (git-ignored). Chain ids are the author ids; only protein atoms are written (modified residues such as MSE are kept, waters, ligands and ions are not) and only the first model is used (the NMR model numbers of the table, e.g. `1J0S_A(6)`, are ignored). A case is skipped and flagged (`[WARNING]` and `db55_structures/skipped_complexes.tsv`) when any of its chains, bound or unbound, cannot be extracted. A blank chain id in the table (e.g. `3LZT_`) is resolved only if the structure has exactly one protein chain (this holds for all 40 such entries, including `1PIG`, `1SE4` and `3DNI`, whose other chains are not protein). Known inconsistency of the table: `5C2B_HL` (unbound structure of case `5CBA_AB:E`) lists chains H and L, but 5C2B is a single-chain scFv with only chain H; the case `5CBA_AB:E` is therefore skipped (1 of 241 cases).

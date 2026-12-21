@@ -3,9 +3,9 @@
 #SBATCH --partition=GENOA
 #SBATCH --nodes=1
 #SBATCH --ntasks-per-node=1
-#SBATCH --cpus-per-task=32
-#SBATCH --mem=60G
-#SBATCH --time=12:00:00
+#SBATCH --cpus-per-task=8
+#SBATCH --mem=8G
+#SBATCH --time=01:00:00
 #SBATCH --output=logs/data_preprocessing/log_foldseek_hits_%j.out
 #SBATCH --error=logs/data_preprocessing/log_foldseek_hits_%j.err
 
