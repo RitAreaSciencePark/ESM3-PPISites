@@ -44,3 +44,6 @@ HOW_TO_REPRODUCE.md
 
 # preprocessing work dir (structures, binaries, model cache)
 data_preprocessing/work/
+
+# local Claude Code instructions
+CLAUDE.local.md
