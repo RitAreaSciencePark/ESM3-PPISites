@@ -44,10 +44,10 @@ export PATH=$WORK_DIR/bin:$PATH   # foldseek binary installed by 00_setup.slurm
 TEST_SET=$(get_config test_set)
 
 # dataset names (file names in initial_dataset/ without .csv)
-BIOLIP_TRAIN=BioLiP-3693_train
-BIOLIP_VAL=BioLiP-3693_val
-PDBBIND_TRAIN=PDBbind-1409_train
-PDBBIND_VAL=PDBbind-1409_val
+BIOLIP_TRAIN=BioLiP-4187_train
+BIOLIP_VAL=BioLiP-4187_val
+PDBBIND_TRAIN=PDBbind-1575_train
+PDBBIND_VAL=PDBbind-1575_val
 
 cd "$WORK_DIR"
 
@@ -62,12 +62,12 @@ run_foldseek() {   # run_foldseek QUERY_NAME TARGET_NAME
   rm -rf $FOLDSEEK_TMP_DIR
 }
 
-# BioLiP-3693
+# BioLiP-4187
 run_foldseek $BIOLIP_TRAIN $TEST_SET         # train vs test set
 run_foldseek $BIOLIP_VAL $BIOLIP_TRAIN       # validation vs train
 run_foldseek $BIOLIP_VAL $TEST_SET           # ADDED (not in the original pipeline): validation vs test set
 
-# PDBbind-1409
+# PDBbind-1575
 run_foldseek $PDBBIND_TRAIN $TEST_SET        # train vs test set
 run_foldseek $PDBBIND_VAL $PDBBIND_TRAIN     # validation vs train
 run_foldseek $PDBBIND_VAL $TEST_SET          # ADDED (not in the original pipeline): validation vs test set

@@ -2,7 +2,7 @@
   "work_dir": "data_preprocessing/work",
   "conda_env": "ppi",
   "python_version": "3.11",
-  "datasets": ["BioLiP-3693", "PDBbind-1409"],
+  "datasets": ["BioLiP-4187", "PDBbind-1575"],
   "test_set": "zk448_test",
   "mmseqs_url": "https://mmseqs.com/latest/mmseqs-linux-avx2.tar.gz",
   "foldseek_url": "https://mmseqs.com/foldseek/foldseek-linux-avx2.tar.gz",

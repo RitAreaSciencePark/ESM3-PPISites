@@ -51,10 +51,10 @@ export PATH=$WORK_DIR/bin:$PATH
 TEST_SET=$(get_config test_set)
 
 # dataset names (file names in initial_dataset/ without .csv)
-BIOLIP_TRAIN=BioLiP-3693_train
-BIOLIP_VAL=BioLiP-3693_val
-PDBBIND_TRAIN=PDBbind-1409_train
-PDBBIND_VAL=PDBbind-1409_val
+BIOLIP_TRAIN=BioLiP-4187_train
+BIOLIP_VAL=BioLiP-4187_val
+PDBBIND_TRAIN=PDBbind-1575_train
+PDBBIND_VAL=PDBbind-1575_val
 
 cd "$WORK_DIR"
 

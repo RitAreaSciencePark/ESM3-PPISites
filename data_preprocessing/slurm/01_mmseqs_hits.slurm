@@ -55,10 +55,10 @@ export PATH=$WORK_DIR/bin:$PATH
 TEST_SET=$(get_config test_set)
 
 # dataset names (file names in initial_dataset/ without .csv)
-BIOLIP_TRAIN=BioLiP-3693_train
-BIOLIP_VAL=BioLiP-3693_val
-PDBBIND_TRAIN=PDBbind-1409_train
-PDBBIND_VAL=PDBbind-1409_val
+BIOLIP_TRAIN=BioLiP-4187_train
+BIOLIP_VAL=BioLiP-4187_val
+PDBBIND_TRAIN=PDBbind-1575_train
+PDBBIND_VAL=PDBbind-1575_val
 
 cd "$WORK_DIR"
 
@@ -80,12 +80,12 @@ search_mmseqs() {   # search_mmseqs QUERY_NAME TARGET_NAME: same commands as the
   rm -rf $MMSEQS_TMP_DIR
 }
 
-# BioLiP-3693
+# BioLiP-4187
 search_mmseqs $BIOLIP_TRAIN $TEST_SET        # train vs test set
 search_mmseqs $BIOLIP_VAL $BIOLIP_TRAIN      # validation vs train
 search_mmseqs $BIOLIP_VAL $TEST_SET          # ADDED (not in the original pipeline): validation vs test set
 
-# PDBbind-1409
+# PDBbind-1575
 search_mmseqs $PDBBIND_TRAIN $TEST_SET       # train vs test set
 search_mmseqs $PDBBIND_VAL $PDBBIND_TRAIN    # validation vs train
 search_mmseqs $PDBBIND_VAL $TEST_SET         # ADDED (not in the original pipeline): validation vs test set

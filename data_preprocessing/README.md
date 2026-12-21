@@ -8,6 +8,8 @@ Training datasets:
 - BioLiP, split into BioLiP-val with N=228 and BioLiP-train with N=4187
 - PDBbind, split into PDBbind-val with N=180 and PDBbind-train with N=1575
 
+Initial files are named `<dataset>-<N>_<split>.csv`, where N is the number of proteins in the initial train split (header excluded); final files in `data/` use the train size after filtering.
+
 Both validation sets do not admit entries with sequence or structural homology to the training sets.
 Structures are generated using ESM3-open (`esm3-open`, weights `esm3-sm-open-v1`, MIT license according to its HuggingFace model card) and require a HuggingFace token.
 Both training and validation sets do not admit entries with sequence or structural similarity to the external benchmark ZK448.

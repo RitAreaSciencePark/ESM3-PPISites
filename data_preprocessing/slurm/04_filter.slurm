@@ -64,15 +64,15 @@ export PATH=$WORK_DIR/bin:$PATH
 TEST_SET=$(get_config test_set)
 
 # dataset names (file names in initial_dataset/ without .csv)
-BIOLIP_TRAIN=BioLiP-3693_train
-BIOLIP_VAL=BioLiP-3693_val
-PDBBIND_TRAIN=PDBbind-1409_train
-PDBBIND_VAL=PDBbind-1409_val
+BIOLIP_TRAIN=BioLiP-4187_train
+BIOLIP_VAL=BioLiP-4187_val
+PDBBIND_TRAIN=PDBbind-1575_train
+PDBBIND_VAL=PDBbind-1575_val
 
 cd "$WORK_DIR"
 
 rename_final() {   # rename_final TRAIN_NAME VAL_NAME: data/<dataset>-<initial N>_<split>.csv -> <dataset>-<final N>_<split>.csv
-  local dataset=${1%-*}   # "BioLiP-3693_train" -> "BioLiP"
+  local dataset=${1%-*}   # "BioLiP-4187_train" -> "BioLiP"
   local n=$(( $(wc -l < "$DATA_DIR/$1.csv") - 1 ))   # data rows of the filtered train csv (header excluded)
   mv "$DATA_DIR/$1.csv" "$DATA_DIR/${dataset}-${n}_train.csv"
   mv "$DATA_DIR/$2.csv" "$DATA_DIR/${dataset}-${n}_val.csv"
@@ -83,7 +83,7 @@ MIN_TM_SCORE=$(get_config min_tm_score)
 MAX_EVALUE=$(get_config max_evalue)
 REMOVE_FROM=$(get_config remove_overlap_from)
 
-# BioLiP-3693: train and validation vs test set, validation vs train
+# BioLiP-4187: train and validation vs test set, validation vs train
 python $SCRIPTS_DIR/filter_hits.py \
   --train-csv $INITIAL_DATASET_DIR/${BIOLIP_TRAIN}.csv \
   --val-csv $INITIAL_DATASET_DIR/${BIOLIP_VAL}.csv \
@@ -100,7 +100,7 @@ python $SCRIPTS_DIR/filter_hits.py \
   --remove-from $REMOVE_FROM --min-tm-score $MIN_TM_SCORE --max-evalue $MAX_EVALUE
 rename_final $BIOLIP_TRAIN $BIOLIP_VAL
 
-# PDBbind-1409: train and validation vs test set, validation vs train
+# PDBbind-1575: train and validation vs test set, validation vs train
 python $SCRIPTS_DIR/filter_hits.py \
   --train-csv $INITIAL_DATASET_DIR/${PDBBIND_TRAIN}.csv \
   --val-csv $INITIAL_DATASET_DIR/${PDBBIND_VAL}.csv \
