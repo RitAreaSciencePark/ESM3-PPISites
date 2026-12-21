@@ -10,3 +10,4 @@ transformers
 iprogress
 ipywidgets
 httpx
+biopython
