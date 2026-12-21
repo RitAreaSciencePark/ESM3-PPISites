@@ -1,0 +1,7 @@
+difficulty	complex	category	pdb1	protein1	hetatm1	pdb2	protein2	hetatm2	irmsd	dasa	multimer
+Rigid-body	6BPC_EF:D	AA	6BPB_AB	4F7		5W53_A	Plasmodium vivax reticulocyte-binding protein 2b		0.47	1645	
+Rigid-body	1CLV_A:I	EI	1JAE_A	a-amylase		1QFD_A(1)	a-amylase inhibitor		0.86	2087	
+Rigid-body	2GAF_D:A	ER	3OWG_A	Poly(A) polymerase VP55		1VPT_A	Vaccinia protein VP39	MSE	0.69	3368	
+Rigid-body	2YVJ_A:B	ER	2YVF_A	Ferredoxin reductase BPHA4	FAD,NAI,NAD	2E4P_A	Biphenyl dioxygenase ferredoxin subunit	FES	0.6	1377	
+Rigid-body	3BP8_AB:C	OX	1Z6R_AB	Mlc transcription regulator		3BP3_A	PTS glucose-specific enzyme EIICB		0.45	1391	
+Medium Difficulty	4JCV_ADBC:E	OX	1VDD_ABCD	Recombinational repair protein RecR		1W3S_A	DNA repair protein RecO		1.62	1949	
