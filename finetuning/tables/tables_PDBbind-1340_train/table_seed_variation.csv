@@ -1,0 +1,8 @@
+Metric,ESM3-PPISites (finetuned)
+ACC,0.866 ± 0.003
+Prec.,0.664 ± 0.017
+Rec.,0.563 ± 0.018
+F1,0.609 ± 0.008
+ROC-AUC,0.878 ± 0.004
+MCC,0.532 ± 0.008
+AUPRC,0.664 ± 0.007

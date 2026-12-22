@@ -1,0 +1,2 @@
+model,threshold,seed,n_folds,accuracy,precision,recall,f1,mcc,roc_auc,auprc
+ESM3-PPISites (finetuned),0.7,42,5,0.840 ± 0.007,0.364 ± 0.011,0.496 ± 0.034,0.419 ± 0.011,0.335 ± 0.012,0.816 ± 0.005,0.374 ± 0.006
