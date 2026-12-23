@@ -11,3 +11,4 @@ iprogress
 ipywidgets
 httpx
 biopython
+accelerate
