@@ -3,15 +3,26 @@ import torch
 from sklearn.metrics import accuracy_score, f1_score, matthews_corrcoef, roc_auc_score
 
 # -------------------------------
+# Decision threshold
+# -------------------------------
+# Was hard-coded to 0.6 inside compute_metrics. It is a module-level constant
+# now so that train_finetuning.py can set it once from --decision_threshold and
+# every metric (the ones here and the ones added by enhanced_compute_metrics)
+# uses the same cutoff. The default is unchanged, so nothing moves unless the
+# flag is passed.
+DECISION_THRESHOLD = 0.6
+
+
+# -------------------------------
 # Metrics
 # -------------------------------
 def compute_metrics(pred):
     logits = pred.predictions
     labels = pred.label_ids
-    
+
     # Convert logits to probabilities using sigmoid
     probs = 1 / (1 + np.exp(-logits))
-    preds = (probs > 0.5).astype(int)
+    preds = (probs > DECISION_THRESHOLD).astype(int)
 
     # Flatten arrays for masked evaluation
     labels_flat = labels.flatten()
@@ -28,7 +39,7 @@ def compute_metrics(pred):
     acc = accuracy_score(labels_masked, preds_masked)
     f1 = f1_score(labels_masked, preds_masked, zero_division=0)
     mcc = matthews_corrcoef(labels_masked, preds_masked)
-    
+
     # Compute ROC AUC only if both classes are present
     try:
         auc = roc_auc_score(labels_masked, probs_masked)

@@ -1,4 +1,4 @@
-import os, sys, random
+import os, sys, random, shutil
 import argparse
 from datetime import datetime
 import json, pickle
@@ -10,23 +10,24 @@ import torch
 import torch.nn as nn
 from torch.utils.data import Dataset, DataLoader
 
-from transformers import AutoTokenizer, T5Tokenizer 
+from transformers import AutoTokenizer, T5Tokenizer
 from transformers import AutoModel, T5EncoderModel
 from transformers import TrainingArguments, Trainer, TrainerCallback, EarlyStoppingCallback
 from esm.tokenization.sequence_tokenizer import EsmSequenceTokenizer
 
-from sklearn.metrics import accuracy_score, f1_score, matthews_corrcoef, roc_auc_score, precision_score, recall_score
+from sklearn.metrics import accuracy_score, f1_score, matthews_corrcoef, roc_auc_score, precision_score, recall_score, average_precision_score
 from sklearn.model_selection import train_test_split
 
-# re-import
 from src.models import ModelForResidueClassification
 from src.data_utils import load_biodl_dataset
 from src.dataset_class import ResidueInterfaceDataset
+import src.evaluation
 from src.evaluation import compute_metrics
 
-# -------------------------------
-# Set Global Seed for Reproducibility
-# -------------------------------
+from src.prediction_io import save_residue_predictions, protein_ids_from_sequences, read_id_column
+
+DECISION_THRESHOLD = src.evaluation.DECISION_THRESHOLD
+
 def set_seed(seed: int = 42):
     """
     Sets the seed for reproducibility across Python, NumPy, PyTorch, and Hugging Face.
@@ -38,193 +39,147 @@ def set_seed(seed: int = 42):
     torch.cuda.manual_seed(seed)
     torch.cuda.manual_seed_all(seed)  # For multi-GPU
     torch.backends.cudnn.deterministic = True
-    torch.backends.cudnn.benchmark = False
-    
-    print(f"✅ Seed set to {seed} for all random number generators.", flush=True)
+    torch.backends.cudnn.benchmark = True #False
+
+    print(f"Seed set to {seed} for all random number generators.", flush=True)
 # -------------------------------
 # Wrapper to guarantee Precision & Recall
 # -------------------------------
 def enhanced_compute_metrics(eval_pred):
     metrics = compute_metrics(eval_pred)
-    
+
+    logits, labels = eval_pred
+    if isinstance(logits, tuple):
+        logits = logits[0]
+
+    probs = 1 / (1 + np.exp(-logits))
+    preds = (probs > DECISION_THRESHOLD).astype(int)
+
+    labels_flat = labels.flatten()
+    preds_flat = preds.flatten()
+    probs_flat = probs.flatten()
+
+    mask = labels_flat != -100
+    labels_masked = labels_flat[mask]
+    preds_masked = preds_flat[mask]
+    probs_masked = probs_flat[mask]
+
     if not any("precision" in k.lower() for k in metrics):
-        logits, labels = eval_pred
-        if isinstance(logits, tuple):
-            logits = logits[0]
+        metrics["precision"] = precision_score(labels_masked, preds_masked, average='binary', zero_division=0)
+        metrics["recall"] = recall_score(labels_masked, preds_masked, average='binary', zero_division=0)
 
-        # ✅ Mirror compute_metrics exactly: sigmoid + threshold, then flatten
-        probs = 1 / (1 + np.exp(-logits))
-        preds = (probs > 0.7).astype(int)
+    if not any("accuracy" in k.lower() for k in metrics):
+        metrics["accuracy"] = accuracy_score(labels_masked, preds_masked)
 
-        labels_flat = labels.flatten()
-        preds_flat = preds.flatten()
+    if not any("roc_auc" in k.lower() for k in metrics):
+        try:
+            metrics["roc_auc"] = roc_auc_score(labels_masked, probs_masked)
+        except ValueError:
+            metrics["roc_auc"] = float('nan')
 
-        mask = labels_flat != -100
-        labels_masked = labels_flat[mask]
-        preds_masked = preds_flat[mask]
+    if not any("auprc" in k.lower() for k in metrics):
+        try:
+            metrics["auprc"] = average_precision_score(labels_masked, probs_masked)
+        except ValueError:
+            metrics["auprc"] = float('nan')
 
-        metrics["precision"] = precision_score(labels_masked, preds_masked, average='macro', zero_division=0)
-        metrics["recall"] = recall_score(labels_masked, preds_masked, average='macro', zero_division=0)
-        
     return metrics
-
 # -------------------------------
 # Custom Trainer for Train Set Evaluation
 # -------------------------------
 class CustomTrainer(Trainer):
-    """
-    Custom Trainer that evaluates both the validation dataset and the training dataset
-    at the end of each epoch to track train_set performances.
-    """
-    def evaluate(self, eval_dataset=None, ignore_keys=None, metric_key_prefix="eval"):
-        # First evaluate the default eval_dataset (validation)
-        eval_results = super().evaluate(eval_dataset, ignore_keys, metric_key_prefix)
-        
-        # If this is the standard validation step, also evaluate the training dataset
-        if metric_key_prefix == "eval" and self.train_dataset is not None:
-            super().evaluate(self.train_dataset, ignore_keys, "train")
-            
-        return eval_results
+    def __init__(self, *args, test_dataset=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.test_dataset = test_dataset
 
+    def evaluate(self, eval_dataset=None, ignore_keys=None, metric_key_prefix="eval"):
+        eval_results = super().evaluate(eval_dataset, ignore_keys, metric_key_prefix)
+
+        if metric_key_prefix == "eval":
+            if self.train_dataset is not None:
+                super().evaluate(self.train_dataset, ignore_keys, "train")
+            if self.test_dataset is not None:
+                super().evaluate(self.test_dataset, ignore_keys, "test")
+
+        return eval_results
 # -------------------------------
 # Custom Callback for CSV Logging
 # -------------------------------
 
 class CSVLoggerCallback(TrainerCallback):
     """
-    A Custom Callback that groups log history by epoch and shapes it 
+    A Custom Callback that groups log history by epoch and shapes it
     into the specified structure continuously during training.
     """
     def __init__(self, file_path):
         self.file_path = file_path
-        self.expected_cols = [
-            "epoch", "is_best", 
-            "train_step_loss", # Training loss from standard gradient steps
-            "train_loss", "train_mcc", "train_f1", "train_accuracy", "train_precision", "train_recall",
-            "eval_loss", "eval_mcc", "eval_f1", "eval_accuracy", "eval_precision", "eval_recall",
-            "test_loss", "test_mcc", "test_f1", "test_accuracy", "test_precision", "test_recall"
-        ]
+
+        self.expected_cols = ["epoch", "is_best","train_step_loss","train_loss", "train_mcc", "train_f1", "train_accuracy", "train_precision", "train_recall", "train_roc_auc", "train_auprc", "eval_loss", "eval_mcc", "eval_f1", "eval_accuracy", "eval_precision", "eval_recall", "eval_roc_auc", "eval_auprc", "test_loss", "test_mcc", "test_f1", "test_accuracy", "test_precision", "test_recall", "test_roc_auc", "test_auprc"]
 
     def on_evaluate(self, args, state, control, metrics=None, **kwargs):
         if not state.log_history:
             return
-            
+
         df_data = {}
         # Group logs by epoch
         for log in state.log_history:
             epoch = log.get("epoch")
             if epoch is None:
                 continue
-                
+
             epoch_int = round(epoch)  # map to nearest integer epoch
-            
-            # ✅ FIX: Initialize the dictionary for this epoch unconditionally
+
+            # FIX: Initialize the dictionary for this epoch unconditionally
             if epoch_int not in df_data:
                 df_data[epoch_int] = {"epoch": epoch_int}
-            
+
             for k, v in log.items():
                 if k == "loss":
-                    # ✅ FIX: Use epoch_int consistently
+                    # FIX: Use epoch_int consistently
                     df_data[epoch_int]["train_step_loss"] = v
                 elif k != "epoch" and not k.startswith("test_"):
-                    # ✅ FIX: Use epoch_int consistently
+                    # FIX: Use epoch_int consistently
                     df_data[epoch_int][k] = v
-                    
+
         df = pd.DataFrame(list(df_data.values()))
-        
+
         # Calculate the current best epoch based on eval_loss
         df["is_best"] = False
-        if "eval_loss" in df.columns:
-            best_idx = df["eval_loss"].idxmin()
+        if "eval_f1" in df.columns:
+            best_idx = df["eval_f1"].idxmax()
             if pd.notna(best_idx):
                 df.loc[best_idx, "is_best"] = True
-                
+
         # Ensure all expected columns exist
         for col in self.expected_cols:
             if col not in df.columns:
                 df[col] = None
-                
+
         # Filter out extra Hugging Face default columns and sort
         df = df[[c for c in self.expected_cols if c in df.columns]]
         df.to_csv(self.file_path, index=False)
 # -------------------------------
-# Main
+# One training run (a single seed)
 # -------------------------------
-def main():
-    # -------------------------------
-    # Argument parser
-    # -------------------------------
-    parser = argparse.ArgumentParser(description="Fine-tune ESM2/Ankh on residue classification")
-
-    parser.add_argument("--model_name", type=str, default="ElnaggarLab/ankh-large", help="Model name or path")
-    parser.add_argument("--train_file", type=str, required=True, help="Path to training CSV file")
-    parser.add_argument("--val_file", type=str, required=True, help="Path to validation CSV file")
-    parser.add_argument("--test_file", type=str, required=True, help="Path to testing CSV file")
-    parser.add_argument("--dataset_type", type=str, default="p", help="Dataset type (e.g., 'p')")
-    parser.add_argument("--output_dir", type=str, default="./finetuning", help="Output directory")
-    parser.add_argument("--num_train_epochs", type=int, default=10, help="Number of training epochs")
-    parser.add_argument("--batch_size", type=int, default=2, help="batch size")
-    parser.add_argument("--gradient_batch", type=int, default=2, help="number of mini-batches for gradient accumulation ")
-    parser.add_argument("--weight_decay", type=float, default=0.05, help="L2 regularization strength")
-    parser.add_argument("--lr", type=float, default=5e-5, help="Learning rate")
-
-    args = parser.parse_args()
+def run_seed(args, seed, datasets, pos_weight_val, tokenizer, test_protein_ids,
+             test_sequences, dataset_name, model_output_root, results_output_dir,
+             predictions_dir, run_tag=""):
     
-    # -------------------------------
-    # Determine Dataset Name and Setup Directories
-    # -------------------------------
-    # Extract filename like "dataset.csv" and strip the extension to get the dataset name
-    train_file_name = os.path.basename(args.train_file)
-    dataset_name = train_file_name.rsplit('.', 1)[0]
-    
-    # 1. Output dir for the saved model: output_dir + models/model_<dataset_name>
-    model_output_dir = os.path.join(args.output_dir, "models", f"model_{dataset_name}")
-    # 2. Output dir for performances: results_finetuning/performances_<dataset_name>
-    results_output_dir = os.path.join(args.output_dir, "results")
+    train_dataset, val_dataset, test_dataset = datasets
 
+    set_seed(seed)
+
+    # Each seed gets its own checkpoint directory, so runs do not overwrite each other.
+    model_output_dir = os.path.join(model_output_root, f"seed_{seed}{run_tag}")
     os.makedirs(model_output_dir, exist_ok=True)
-    os.makedirs(results_output_dir, exist_ok=True)
 
-    # -------------------------------
-    # Load sequences and labels
-    # -------------------------------
-    train_seqs, train_labels = load_biodl_dataset(args.train_file, dataset_type=args.dataset_type)
-    val_seqs, val_labels = load_biodl_dataset(args.val_file, dataset_type=args.dataset_type)
-    test_seqs, test_labels = load_biodl_dataset(args.test_file, dataset_type=args.dataset_type)
-
-    print(f"✅ Training samples: {len(train_seqs)}", flush=True)
-    print(f"✅ Validation samples: {len(val_seqs)}", flush=True)
-    print(f"✅ Test samples: {len(test_seqs)}", flush=True)
-
-    # -------------------------------
-    # Tokenizer & Datasets
-    # -------------------------------
-    if any(x in args.model_name for x in ["ankh", "T5", "t5"]):
-        tokenizer = T5Tokenizer.from_pretrained(args.model_name, do_lower_case=False, legacy=True)
-    elif "esm3" in args.model_name:
-        tokenizer = EsmSequenceTokenizer()
-    else:
-        tokenizer = AutoTokenizer.from_pretrained(args.model_name)
-
-    train_dataset = ResidueInterfaceDataset(train_seqs, train_labels, tokenizer)
-    val_dataset = ResidueInterfaceDataset(val_seqs, val_labels, tokenizer)
-    test_dataset = ResidueInterfaceDataset(test_seqs, test_labels, tokenizer)
-
-    # -------------------------------
-    # Compute positive weight for class imbalance
-    # -------------------------------
-    flat_labels = np.concatenate(train_labels)
-    num_pos = (flat_labels == 1).sum()
-    num_neg = (flat_labels == 0).sum()
-    
-    # Convert weight to standard Python float for JSON serialization in config
-    pos_weight_val = [float(num_neg / (num_pos + 1e-6))]
-    
     # -------------------------------
     # Model
     # -------------------------------
-    model = ModelForResidueClassification(model_name=args.model_name, pos_weight=pos_weight_val)
-    
+    model = ModelForResidueClassification(model_name=args.model_name, pos_weight=pos_weight_val, num_unfrozen_layers=None)
+
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    model.to(device)
     # -------------------------------
     # Training arguments
     # -------------------------------
@@ -234,30 +189,32 @@ def main():
         "per_device_train_batch_size": args.batch_size,
         "per_device_eval_batch_size": args.batch_size,
         "gradient_accumulation_steps": args.gradient_batch,
-        "eval_strategy": "epoch", 
+        "eval_strategy": "epoch",
         "save_strategy": "epoch",
         "save_safetensors": False,
         "logging_dir": "./logs",
         "logging_steps": 10,
         "load_best_model_at_end": True,
-        "metric_for_best_model": "eval_loss", 
-        "greater_is_better": False,          
+        "metric_for_best_model": "eval_f1",
+        "greater_is_better": True,
         "save_total_limit": 3,
         "fp16": True,
         "report_to": "none",
         "weight_decay": args.weight_decay,
         "learning_rate": args.lr,
+        "seed": seed,
+        "data_seed": seed,
     }
-    
+
     training_args = TrainingArguments(**training_args_dict)
 
-    # Metrics will be exported directly to performances directory
-    metrics_csv_path = os.path.join(results_output_dir, f"training_metrics_{dataset_name}.csv")
+    metrics_csv_path = os.path.join(results_output_dir,
+                                    f"training_metrics_{dataset_name}_seed{seed}{run_tag}.csv")
     csv_callback = CSVLoggerCallback(metrics_csv_path)
-    
+
     early_stopping = EarlyStoppingCallback(
-        early_stopping_patience=15, 
-        early_stopping_threshold=0.001 
+        early_stopping_patience=15,
+        early_stopping_threshold=0.001
     )
 
     # -------------------------------
@@ -268,28 +225,42 @@ def main():
         args=training_args,
         train_dataset=train_dataset,
         eval_dataset=val_dataset,
+        test_dataset=test_dataset,
         compute_metrics=enhanced_compute_metrics,
         callbacks=[csv_callback, early_stopping]
     )
 
     train_result = trainer.train()
 
-    print("🔍 Evaluating on test set...", flush=True)
+    print(f"[seed {seed}] Best checkpoint (by {training_args.metric_for_best_model}): {trainer.state.best_model_checkpoint}", flush=True)
+    print(f"[seed {seed}] Best metric value: {trainer.state.best_metric}", flush=True)
+
+    print(f"[seed {seed}] Evaluating on test set...", flush=True)
     # Passed metric_key_prefix="test" to ensure compute_metrics outputs "test_mcc", "test_precision" etc.
     test_metrics = trainer.evaluate(test_dataset, metric_key_prefix="test")
-    print("📊 Test metrics:", test_metrics, flush=True)
+    print(f"[seed {seed}] Test metrics:", test_metrics, flush=True)
 
     # -------------------------------
-    # Save model locally (inside output_dir + models/model_<dataset_name>)
+    prediction_output = trainer.predict(test_dataset, metric_key_prefix="test")
+    pred_logits = prediction_output.predictions
+    if isinstance(pred_logits, tuple):
+        pred_logits = pred_logits[0]
+    preds_path = os.path.join(
+        predictions_dir, f"preds_ft_{dataset_name}_seed{seed}{run_tag}.csv"
+    )
+    save_residue_predictions(pred_logits, prediction_output.label_ids, test_protein_ids,
+                             preds_path, sequences=test_sequences,
+                             threshold=args.prediction_threshold)
+
     # -------------------------------
-    trainer.save_model(model_output_dir)
-    tokenizer.save_pretrained(model_output_dir)
-    print(f"✅ Model and Tokenizer saved to {model_output_dir}", flush=True)
+    if args.save_model:
+        trainer.save_model(model_output_dir)
+        tokenizer.save_pretrained(model_output_dir)
+        print(f"[seed {seed}] Model and Tokenizer saved to {model_output_dir}", flush=True)
 
     # -------------------------------
     # Finalize and Save Performance Metrics
     # -------------------------------
-    # Re-build final clean CSV to accurately assign the test metrics to the best epoch
     metrics = trainer.state.log_history
     df_data = {}
     for log in metrics:
@@ -298,21 +269,21 @@ def main():
         epoch = round(epoch, 4)
         if epoch not in df_data:
             df_data[epoch] = {"epoch": epoch}
-            
+
         for k, v in log.items():
             if k == "loss":
                 df_data[epoch]["train_step_loss"] = v
-            elif k != "epoch" and not k.startswith("test_"):
+            elif k != "epoch": #and not k.startswith("test_"):
                 df_data[epoch][k] = v
 
     metrics_df = pd.DataFrame(list(df_data.values()))
     metrics_df["is_best"] = False
 
-    if "eval_loss" in metrics_df.columns:
-        best_idx = metrics_df["eval_loss"].idxmin()
+    if "eval_f1" in metrics_df.columns:
+        best_idx = metrics_df["eval_f1"].idxmax()
         if pd.notna(best_idx):
             metrics_df.loc[best_idx, "is_best"] = True
-            
+
             # Since load_best_model_at_end=True, the test metrics come from the best model.
             for k, v in test_metrics.items():
                 if k in csv_callback.expected_cols:
@@ -327,22 +298,340 @@ def main():
     metrics_df.to_csv(metrics_csv_path, index=False)
 
     dict_to_save = {
+        "seed": seed,
+        "model_name": args.model_name,
         "training_args": training_args_dict,
         "training_metrics": metrics_df,
         "test_metrics": test_metrics,
+        "predictions_file": preds_path,
         "train_file": args.train_file,
         "test_file": args.test_file,
-        "val_file": args.val_file 
+        "val_file": args.val_file
     }
 
     # Save details parameters in the performances folder
-    params_path = os.path.join(results_output_dir, f"params_dict_{dataset_name}.pkl")
+    params_path = os.path.join(results_output_dir,
+                               f"params_dict_{dataset_name}_seed{seed}{run_tag}.pkl")
     with open(params_path , "wb") as f:
         pickle.dump(dict_to_save, f)
-        
-    print(f"✅ Performances and Metrics saved to results folder", flush=True)
+
+    print(f"[seed {seed}] Performances and Metrics saved to results folder", flush=True)
+
+    # Free the GPU before the next seed starts.
+    del trainer, model
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+
+    best_row = {}
+    best_rows = metrics_df[metrics_df["is_best"] == True]      # noqa: E712
+    if len(best_rows):
+        best_row = best_rows.iloc[-1].to_dict()
+    artefacts = {
+        "metrics_csv": metrics_csv_path,
+        "params": params_path,
+        "model_dir": model_output_dir,
+        "predictions": preds_path,
+        "best_row": best_row,
+    }
+
+    return test_metrics, preds_path, artefacts
+
+CV_SELECT_METRIC = "eval_f1"
+
+
+def fold_indices(n_items, n_folds, seed):
+    """
+    The validation indices of each fold: the proteins shuffled with `seed` and
+    cut into `n_folds` blocks. The seed decides the partition, so every
+    training seed sees a different split, which is what makes the spread across
+    seeds meaningful.
+    """
+    order = np.random.default_rng(seed).permutation(n_items)
+    return [np.sort(block) for block in np.array_split(order, n_folds)]
+
+
+def subset(sequences, labels, indices):
+    return [sequences[i] for i in indices], [labels[i] for i in indices]
+
+
+def run_cross_validation(args, seed, train_seqs, train_labels, test_dataset, tokenizer,
+                         test_protein_ids, test_seqs, dataset_name, model_output_root,
+                         results_output_dir, predictions_dir):
+    
+    cv_results = os.path.join(results_output_dir, "cv")
+    cv_predictions = os.path.join(predictions_dir, "cv")
+    os.makedirs(cv_results, exist_ok=True)
+    os.makedirs(cv_predictions, exist_ok=True)
+
+    blocks = fold_indices(len(train_seqs), args.folds, seed)
+    wanted = range(1, args.folds + 1) if args.fold is None else [args.fold]
+    if args.fold is not None and not 1 <= args.fold <= args.folds:
+        raise SystemExit(f"--fold must be between 1 and {args.folds}, got {args.fold}")
+
+    rows, runs = [], {}
+    for k in wanted:
+        validation_idx = blocks[k - 1]
+        training_idx = np.setdiff1d(np.arange(len(train_seqs)), validation_idx)
+        fold_train_seqs, fold_train_labels = subset(train_seqs, train_labels, training_idx)
+        fold_val_seqs, fold_val_labels = subset(train_seqs, train_labels, validation_idx)
+
+        print(f"\n{'-'*70}\nSeed {seed}, fold {k}/{args.folds}: "
+              f"{len(fold_train_seqs)} train, {len(fold_val_seqs)} validation proteins"
+              f"\n{'-'*70}", flush=True)
+
+        # The class imbalance is that of this fold's training part.
+        flat = np.concatenate(fold_train_labels)
+        positives = (flat == 1).sum()
+        negatives = (flat == 0).sum()
+        pos_weight_val = [float(negatives / (positives + 1e-6))]
+
+        datasets = (
+            ResidueInterfaceDataset(fold_train_seqs, fold_train_labels, tokenizer),
+            ResidueInterfaceDataset(fold_val_seqs, fold_val_labels, tokenizer),
+            test_dataset,
+        )
+        test_metrics, _preds, artefacts = run_seed(
+            args, seed, datasets, pos_weight_val, tokenizer, test_protein_ids, test_seqs,
+            dataset_name, model_output_root, cv_results, cv_predictions,
+            run_tag=f"_fold{k}",
+        )
+        runs[k] = (test_metrics, artefacts)
+        row = {"seed": seed, "fold": k,
+               "n_train": len(fold_train_seqs), "n_val": len(fold_val_seqs)}
+        row.update({key: value for key, value in artefacts["best_row"].items()
+                    if key.startswith("eval_") and isinstance(value, (int, float))})
+        row.update({key: value for key, value in test_metrics.items()
+                    if isinstance(value, (int, float))})
+        rows.append(row)
+
+    cv_table = pd.DataFrame(rows)
+    cv_path = os.path.join(cv_results, f"cv_metrics_{dataset_name}_seed{seed}.csv")
+    cv_table.to_csv(cv_path, index=False)
+    print(f"\nCross-validation over {len(rows)} fold(s) written to {cv_path}", flush=True)
+    numeric = [c for c in cv_table.columns if c.startswith(("eval_", "test_"))]
+    if numeric and len(cv_table) > 1:
+        print(cv_table[numeric].agg(["mean", "std"]).to_string(), flush=True)
+
+    def fold_score(k):
+        row = runs[k][1]["best_row"]
+        for column in (CV_SELECT_METRIC, "eval_f1"):
+            value = row.get(column)
+            if isinstance(value, (int, float)) and pd.notna(value):
+                return float(value)
+        return float("-inf")
+
+    best_fold = max(runs, key=fold_score)
+    print(f"Seed {seed}: fold {best_fold} has the best validation score "
+          f"({fold_score(best_fold):.4f}); its model is the seed's model.", flush=True)
+
+    if args.fold is not None and len(runs) < args.folds:
+        print("Only one fold was run, so the per-seed files are that fold's. "
+              "Run every fold for the cross-validation estimate.", flush=True)
+
+    chosen = runs[best_fold][1]
+    canonical = {
+        chosen["metrics_csv"]: os.path.join(
+            results_output_dir, f"training_metrics_{dataset_name}_seed{seed}.csv"),
+        chosen["params"]: os.path.join(
+            results_output_dir, f"params_dict_{dataset_name}_seed{seed}.pkl"),
+        chosen["predictions"]: os.path.join(
+            predictions_dir, f"preds_ft_{dataset_name}_seed{seed}.csv"),
+    }
+    for source, target in canonical.items():
+        if os.path.exists(source):
+            shutil.copyfile(source, target)
+            print(f"  {os.path.basename(source)} -> {os.path.basename(target)}", flush=True)
+
+    link = os.path.join(model_output_root, f"seed_{seed}")
+    target = os.path.abspath(chosen["model_dir"])
+    if os.path.isdir(target):
+        if os.path.islink(link):
+            os.unlink(link)
+        elif os.path.exists(link):
+            print(f"  {link} exists and is not a symlink; leaving it alone.", flush=True)
+            link = None
+        if link:
+            os.symlink(target, link)
+            print(f"  {link} -> {target}", flush=True)
+
+    return runs[best_fold][0], canonical.get(chosen["predictions"])
+
+
+# -------------------------------
+# Main
+# -------------------------------
+def main():
+    global DECISION_THRESHOLD
+
+    # -------------------------------
+    # Argument parser
+    # -------------------------------
+    parser = argparse.ArgumentParser(description="Fine-tune ESM2/Ankh on residue classification")
+
+    parser.add_argument("--model_name", type=str, default="ElnaggarLab/ankh-large", help="Model name or path")
+    parser.add_argument("--train_file", type=str, required=True, help="Path to training CSV file")
+    parser.add_argument("--val_file", type=str, default="",
+                        help="Path to validation CSV file. Leave it empty (an empty cell "
+                             "in train_jobs.csv) to run --folds-fold cross validation on "
+                             "the training file instead, once per seed.")
+    parser.add_argument("--folds", type=int, default=5,
+                        help="Number of cross-validation folds used when --val_file is "
+                             "empty (default 5)")
+    parser.add_argument("--fold", type=int, default=None,
+                        help="Run only this fold (1-based), for one SLURM task per fold")
+    parser.add_argument("--test_file", type=str, required=True, help="Path to testing CSV file")
+    parser.add_argument("--dataset_type", type=str, default="p", help="Dataset type (e.g., 'p')")
+    parser.add_argument("--output_dir", type=str, default="./finetuning", help="Output directory")
+    parser.add_argument("--num_train_epochs", type=int, default=10, help="Number of training epochs")
+    parser.add_argument("--batch_size", type=int, default=2, help="batch size")
+    parser.add_argument("--gradient_batch", type=int, default=2, help="number of mini-batches for gradient accumulation ")
+    parser.add_argument("--weight_decay", type=float, default=0.05, help="L2 regularization strength")
+    parser.add_argument("--lr", type=float, default=5e-5, help="Learning rate")
+    # --- robustness across training seeds -------------------------------
+    parser.add_argument("--seeds", type=str, default="42,43,44,45,46",
+                        help="Comma-separated training seeds, one independent run each. "
+                             "Pass a single seed (e.g. '--seeds 43') to run one seed per "
+                             "SLURM job instead of looping inside one job.")
+    parser.add_argument("--prediction_threshold", type=float, default=0.7,
+                        help="Cutoff behind the 0/1 prediction column of the saved "
+                             "per-residue predictions (default 0.7). Independent of "
+                             "--decision_threshold, which only affects the metrics "
+                             "printed while training")
+    parser.add_argument("--decision_threshold", type=float, default=0.6,
+                        help="Probability cutoff used for the metrics logged during training")
+    parser.add_argument("--id_column", type=str, default=None,
+                        help="Column of the test CSV holding the protein ids. Left out, "
+                             "the usual names are tried (uniprot_id first); the run stops "
+                             "if none is found, rather than inventing identifiers.")
+    parser.add_argument("--no_save_model", dest="save_model", action="store_false",
+                        help="Do not save the best model of every seed (they are saved by default: "
+                             "the bootstrap is run later between two saved models)")
+    parser.add_argument("--experiment_name", default="")
+
+    parser.set_defaults(save_model=True)
+
+    args = parser.parse_args()
+
+    DECISION_THRESHOLD = args.decision_threshold
+    src.evaluation.DECISION_THRESHOLD = args.decision_threshold
+    seeds = [int(s) for s in args.seeds.split(",") if s.strip() != ""]
+    print(f"Running {len(seeds)} seed(s): {seeds}", flush=True)
+
+    # -------------------------------
+    train_file_name = os.path.basename(args.train_file)
+    #dataset_name = train_file_name.rsplit('.', 1)[0]
+    dataset_name = args.experiment_name or train_file_name.rsplit('.', 1)[0]
+
+    model_output_root = os.path.join(args.output_dir, "models", f"model_{dataset_name}")
+    results_output_dir = os.path.join(args.output_dir, "results")
+    predictions_dir = os.path.join(args.output_dir, "predictions")
+
+    os.makedirs(model_output_root, exist_ok=True)
+    os.makedirs(results_output_dir, exist_ok=True)
+    os.makedirs(predictions_dir, exist_ok=True)
+
+    # -------------------------------
+    # Load sequences and labels
+    # -------------------------------
+    train_seqs, train_labels = load_biodl_dataset(args.train_file, dataset_type=args.dataset_type)
+    test_seqs, test_labels = load_biodl_dataset(args.test_file, dataset_type=args.dataset_type)
+
+    cross_validate = not str(args.val_file).strip()
+    if cross_validate:
+        val_seqs, val_labels = [], []
+        print(f"No validation file: {args.folds}-fold cross validation on "
+              f"{args.train_file}, once per seed.", flush=True)
+    else:
+        val_seqs, val_labels = load_biodl_dataset(args.val_file, dataset_type=args.dataset_type)
+
+    print(f"Training samples: {len(train_seqs)}", flush=True)
+    print("Validation samples: "
+          + ("from the folds" if cross_validate else str(len(val_seqs))), flush=True)
+    print(f"Test samples: {len(test_seqs)}", flush=True)
+
+    test_protein_ids = protein_ids_from_sequences(
+        test_seqs, read_id_column(args.test_file, args.id_column, len(test_seqs))
+    )
+    print(f"Protein ids: {test_protein_ids[0]} ... ({len(test_protein_ids)} proteins)",
+          flush=True)
+
+    # -------------------------------
+    # Tokenizer & Datasets
+    # -------------------------------
+    if any(x in args.model_name for x in ["ankh", "T5", "t5"]):
+        tokenizer = T5Tokenizer.from_pretrained(args.model_name, do_lower_case=False, legacy=True)
+    elif "esm3" in args.model_name:
+        tokenizer = EsmSequenceTokenizer()
+    else:
+        tokenizer = AutoTokenizer.from_pretrained(args.model_name)
+
+    train_dataset = ResidueInterfaceDataset(train_seqs, train_labels, tokenizer)
+    val_dataset = (None if cross_validate
+                   else ResidueInterfaceDataset(val_seqs, val_labels, tokenizer))
+    test_dataset = ResidueInterfaceDataset(test_seqs, test_labels, tokenizer)
+
+    # -------------------------------
+    # Compute positive weight for class imbalance
+    # -------------------------------
+    flat_labels = np.concatenate(train_labels)
+    num_pos = (flat_labels == 1).sum()
+    num_neg = (flat_labels == 0).sum()
+
+    # Convert weight to standard Python float for JSON serialization in config
+    pos_weight_val = [float(num_neg / (num_pos + 1e-6))]
+
+    # -------------------------------
+    # One independent run per seed
+    # -------------------------------
+    all_test_metrics = []
+    prediction_files = {}
+    for seed in seeds:
+        print(f"\n{'='*70}\nSeed {seed} ({seeds.index(seed) + 1}/{len(seeds)})\n{'='*70}", flush=True)
+        if cross_validate:
+            test_metrics, preds_path = run_cross_validation(
+                args, seed, train_seqs, train_labels, test_dataset, tokenizer,
+                test_protein_ids, test_seqs, dataset_name, model_output_root,
+                results_output_dir, predictions_dir,
+            )
+        else:
+            test_metrics, preds_path, _artefacts = run_seed(
+                args, seed,
+                (train_dataset, val_dataset, test_dataset),
+                pos_weight_val, tokenizer, test_protein_ids, test_seqs,
+                dataset_name, model_output_root, results_output_dir, predictions_dir,
+            )
+        row = {"seed": seed}
+        row.update({k: v for k, v in test_metrics.items() if isinstance(v, (int, float))})
+        all_test_metrics.append(row)
+        prediction_files[seed] = preds_path
+
+    # -------------------------------
+    # Mean +/- SD across seeds (the summary table of the paper is built from
+    # these numbers by seed_ci_tables.py, which also adds the bootstrap CIs)
+    # -------------------------------
+    seeds_df = pd.DataFrame(all_test_metrics)
+    per_seed_path = os.path.join(results_output_dir, f"test_metrics_per_seed_ft_{dataset_name}.csv")
+    seeds_df.to_csv(per_seed_path, index=False)
+
+    metric_cols = [c for c in seeds_df.columns if c != "seed"]
+    summary = pd.DataFrame({
+        "metric": metric_cols,
+        "mean": [seeds_df[c].mean() for c in metric_cols],
+        "std": [seeds_df[c].std(ddof=1) for c in metric_cols],
+        "n_seeds": len(seeds_df),
+    })
+    summary_path = os.path.join(results_output_dir, f"test_metrics_summary_ft_{dataset_name}.csv")
+    summary.to_csv(summary_path, index=False)
+
+    print(f"\nPer-seed test metrics: {per_seed_path}", flush=True)
+    print(f"Mean ± SD across seeds: {summary_path}", flush=True)
+    print(summary.to_string(index=False), flush=True)
+    print(
+        "\nNext: seed_ci_tables.py builds the tables from the files in "
+        f"{predictions_dir}, and bootstrap_ci.py the confidence intervals.",
+        flush=True,
+    )
 
 # run
 if __name__ == "__main__":
-    set_seed()
     main()
