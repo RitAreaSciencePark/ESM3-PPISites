@@ -23,7 +23,8 @@ import pandas as pd
 NON_METRIC = {"model", "seed", "fold", "threshold", "run"}
 
 
-def main():
+def main() -> None:
+    """Print the cross-validation statistics of one seed from per_seed_metrics.csv."""
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("per_seed_metrics", help="per_seed_metrics.csv from the pooled-CV run")

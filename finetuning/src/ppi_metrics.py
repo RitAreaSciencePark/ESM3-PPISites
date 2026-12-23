@@ -1,8 +1,8 @@
 import glob
 import os
 import re
-
 from collections import defaultdict
+from typing import Dict, Iterable, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
@@ -27,7 +27,7 @@ REQUIRED_COLUMNS = {"protein_id", "residue_index", "label", "prob"}
 # -------------------------------
 # Metrics
 # -------------------------------
-def threshold_metrics(labels, probs, threshold):
+def threshold_metrics(labels: np.ndarray, probs: np.ndarray, threshold: float) -> Dict[str, float]:
     """Confusion-matrix metrics, computed from counts for speed."""
     preds = probs > threshold
     pos = labels == 1
@@ -48,7 +48,7 @@ def threshold_metrics(labels, probs, threshold):
     return {"accuracy": accuracy, "precision": precision, "recall": recall, "f1": f1, "mcc": mcc}
 
 
-def ranking_metrics(labels, probs):
+def ranking_metrics(labels: np.ndarray, probs: np.ndarray) -> Dict[str, float]:
     """Cutoff-free metrics."""
     if labels.min() == labels.max():
         return {"roc_auc": np.nan, "auprc": np.nan}
@@ -58,7 +58,8 @@ def ranking_metrics(labels, probs):
     }
 
 
-def all_metrics(labels, probs, threshold, metrics=None):
+def all_metrics(labels: np.ndarray, probs: np.ndarray, threshold: float,
+                metrics: Optional[Iterable[str]] = None) -> Dict[str, float]:
     """
     Every metric of the paper. `metrics` restricts the computation, which
     matters inside the bootstrap because ROC-AUC and AUPRC need a sort.
@@ -75,7 +76,8 @@ def all_metrics(labels, probs, threshold, metrics=None):
 # -------------------------------
 # Loading
 # -------------------------------
-def seed_from_name(path, default=None):
+def seed_from_name(path: str, default: Optional[int] = None) -> int:
+    """Return the seed written in a file name (seed<N>), else the default."""
     m = re.search(r"seed[_-]?(\d+)", os.path.basename(path))
     if m:
         return int(m.group(1))
@@ -93,7 +95,8 @@ NO_LABEL_NOTE = (
 )
 
 
-def load_prediction_file(path):
+def load_prediction_file(path: str) -> pd.DataFrame:
+    """Read a per-residue prediction file, sorted by protein and residue."""
     df = pd.read_csv(path)
     if {"pdb_id", "sequence"} <= set(df.columns) and "residue_index" not in df.columns:
         raise SystemExit(
@@ -108,13 +111,14 @@ def load_prediction_file(path):
     return df.sort_values(["protein_id", "residue_index"], kind="mergesort").reset_index(drop=True)
 
 
-def dataset_from_prediction_name(path):
+def dataset_from_prediction_name(path: str) -> Optional[str]:
     """preds_<tag>_<dataset>_seed<N>.csv -> <dataset>, else None."""
     m = re.match(r"preds_[^_]+_(.+)_seed[_-]?\d+\.csv$", os.path.basename(path))
     return m.group(1) if m else None
 
 
-def resolve_dataset(requested, available, where="on disk"):
+def resolve_dataset(requested: Optional[str], available: Iterable[str],
+                    where: str = "on disk") -> Optional[str]:
     """
     Match a dataset name leniently, so "BioLiP-3433" finds the files written as
     "BioLiP-3433_train". Exact wins; then case-insensitive exact; then a unique
@@ -148,8 +152,9 @@ def resolve_dataset(requested, available, where="on disk"):
     )
 
 
-def load_runs(pattern, name, allow_single=False, dataset=None):
-    
+def load_runs(pattern: str, name: str, allow_single: bool = False,
+              dataset: Optional[str] = None) -> Dict[int, pd.DataFrame]:
+    """Load the prediction files that match a pattern, as {seed: dataframe}."""
     files = sorted(glob.glob(pattern)) if any(c in pattern for c in "*?[") else [pattern]
     files = [f for f in files if os.path.exists(f)]
     if not files:
@@ -197,7 +202,7 @@ def load_runs(pattern, name, allow_single=False, dataset=None):
     return runs
 
 
-def normalise_keys(df):
+def normalise_keys(df: pd.DataFrame) -> pd.DataFrame:
     """
     protein_id as text and residue_index as a whole number, so two files that
     merely store the key differently still join. A numeric accession read as
@@ -209,7 +214,8 @@ def normalise_keys(df):
     return out
 
 
-def describe_key_mismatch(reference_key, reference, key, df):
+def describe_key_mismatch(reference_key: str, reference: pd.DataFrame, key: str,
+                          df: pd.DataFrame) -> str:
     """Why the join found nothing: say it in terms of the two files' keys."""
     left_ids = set(reference["protein_id"])
     right_ids = set(df["protein_id"])
@@ -244,7 +250,7 @@ def describe_key_mismatch(reference_key, reference, key, df):
     return "\n".join(lines)
 
 
-def protein_fingerprints(df):
+def protein_fingerprints(df: pd.DataFrame) -> Tuple[list, dict]:
     """
     One fingerprint per protein: its length and its ground-truth labels, in
     file order. Two files written for the same test set give the same
@@ -258,8 +264,9 @@ def protein_fingerprints(df):
     return order, prints
 
 
-def reconcile_ids(reference, df, reference_key, key):
-    
+def reconcile_ids(reference: pd.DataFrame, df: pd.DataFrame, reference_key: str,
+                  key: str) -> Optional[pd.DataFrame]:
+    """Rename the proteins of df after the reference when both hold the same proteins."""
     left_order, left_prints = protein_fingerprints(reference)
     right_order, right_prints = protein_fingerprints(df)
     if len(left_order) != len(right_order):
@@ -286,7 +293,9 @@ def reconcile_ids(reference, df, reference_key, key):
     return renamed
 
 
-def align_on_residues(named_frames):
+def align_on_residues(
+        named_frames: List[Tuple[str, pd.DataFrame]]
+) -> Tuple[np.ndarray, List[np.ndarray], Dict[str, np.ndarray]]:
     """
     Align several prediction tables on (protein_id, residue_index), which does
     not assume they were written in the same run or in the same order.
@@ -349,20 +358,23 @@ def align_on_residues(named_frames):
 # -------------------------------
 # Formatting
 # -------------------------------
-def fmt_mean_sd(values, digits=3):
+def fmt_mean_sd(values: Iterable[float], digits: int = 3) -> str:
+    """Format values as 'mean ± SD' (the value itself when there is only one)."""
     values = np.asarray(values, dtype=float)
     if len(values) == 1:
         return f"{values[0]:.{digits}f}"
     return f"{np.nanmean(values):.{digits}f} ± {np.nanstd(values, ddof=1):.{digits}f}"
 
 
-def fmt_ci(lo, hi, digits=3):
+def fmt_ci(lo: Optional[float], hi: Optional[float], digits: int = 3) -> str:
+    """Format a confidence interval, with a dash when it is undefined."""
     if lo is None or hi is None or (isinstance(lo, float) and np.isnan(lo)):
         return "—"
     return f"[{lo:.{digits}f}, {hi:.{digits}f}]"
 
 
-def to_latex(df, caption, label):
+def to_latex(df: pd.DataFrame, caption: str, label: str) -> str:
+    """Return a dataframe as a LaTeX table."""
     cols = "l" + "c" * (df.shape[1] - 1)
     lines = [
         "\\begin{table}[t]",
@@ -383,7 +395,9 @@ def to_latex(df, caption, label):
 TABLE_FORMATS = ["csv", "tex", "md"]
 
 
-def write_table(df, out_dir, stem, caption, label, formats=None):
+def write_table(df: pd.DataFrame, out_dir: str, stem: str, caption: str, label: str,
+                formats: Optional[List[str]] = None) -> None:
+    """Write a table as csv, tex and md files (those in formats) and print it."""
     os.makedirs(out_dir, exist_ok=True)
     wanted = [f.strip().lower() for f in (formats or TABLE_FORMATS)]
     if "csv" in wanted:

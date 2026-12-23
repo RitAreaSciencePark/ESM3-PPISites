@@ -3,6 +3,7 @@ import json
 import os
 import sys
 from collections import defaultdict
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 import numpy as np
 import pandas as pd
@@ -15,7 +16,7 @@ from scipy.stats import pearsonr
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from src.ppi_metrics import resolve_dataset, threshold_metrics
-from src.prediction_io import format_prob_string, parse_prob_string
+from src.prediction_io import format_prob_string
 
 # -------------------------------
 # Constants from the notebook
@@ -53,7 +54,8 @@ MAX_ASA = {
 }
 
 
-def assign_feature(aa):
+def assign_feature(aa: Any) -> str:
+    """Return the feature class of an amino acid letter ("other" when it has none)."""
     if pd.isna(aa):
         return "other"
     aa = str(aa).strip().upper()
@@ -63,7 +65,7 @@ def assign_feature(aa):
     return "other"
 
 
-def parse_positions(value):
+def parse_positions(value: Any) -> Set[int]:
     """'3, 7, 11' -> {3, 7, 11}; blanks and NaN give an empty set."""
     if value is None or (isinstance(value, float) and np.isnan(value)):
         return set()
@@ -81,7 +83,8 @@ def parse_positions(value):
 # -------------------------------
 # Building the evaluation table from the package's predictions
 # -------------------------------
-def build_eval_table(predictions_path, test_file, dataset_type, id_column, threshold):
+def build_eval_table(predictions_path: str, test_file: str, dataset_type: str,
+                     id_column: Optional[str], threshold: float) -> pd.DataFrame:
     """
     Turn per-residue predictions into the per-protein table the notebook used:
     one row per protein with its sequence, its true and predicted interacting
@@ -198,7 +201,7 @@ def build_eval_table(predictions_path, test_file, dataset_type, id_column, thres
     return table
 
 
-def chain_file_columns(path):
+def chain_file_columns(path: str) -> Optional[Dict[str, str]]:
     """The per-chain file's own column names, or None when it is not one."""
     try:
         columns = {str(c).strip().lower(): c for c in pd.read_csv(path, nrows=0).columns}
@@ -216,7 +219,7 @@ def chain_file_columns(path):
     )
 
 
-def parse_probability_vector(text, where):
+def parse_probability_vector(text: str, where: str) -> np.ndarray:
     """'0.86 0.79 ...' or '0.86,0.79,...' -> a float array."""
     pieces = str(text).replace(",", " ").split()
     try:
@@ -225,9 +228,10 @@ def parse_probability_vector(text, where):
         raise SystemExit(f"{where}: the probabilities are not all numbers ({problem})")
 
 
-def build_eval_table_from_chains(predictions_path, test_file, dataset_type, id_column,
-                                 threshold, columns):
-    
+def build_eval_table_from_chains(predictions_path: str, test_file: str, dataset_type: str,
+                                 id_column: Optional[str], threshold: float,
+                                 columns: Dict[str, str]) -> pd.DataFrame:
+    """Build the per-protein evaluation table from a one-row-per-chain predictions file."""
     from src.data_utils import load_biodl_dataset
     from src.prediction_io import protein_ids_from_sequences, read_id_column
 
@@ -240,7 +244,7 @@ def build_eval_table_from_chains(predictions_path, test_file, dataset_type, id_c
         )
     ids = protein_ids_from_sequences(
         test_seqs, read_id_column(test_file, id_column, len(test_seqs)))
-    labels_of = {str(i): np.asarray(l, dtype=int) for i, l in zip(ids, test_labels)}
+    labels_of = {str(i): np.asarray(lab, dtype=int) for i, lab in zip(ids, test_labels)}
     sequence_of = dict(zip(map(str, ids), test_seqs))
 
     rows, unknown = [], []
@@ -308,7 +312,8 @@ def build_eval_table_from_chains(predictions_path, test_file, dataset_type, id_c
 
 
 
-def predictions_for_dataset(output_dir, dataset, seed):
+def predictions_for_dataset(output_dir: str, dataset: Optional[str],
+                            seed: Optional[int]) -> Tuple[str, str, int]:
     """Locate the prediction file: the given seed, else the best-validation one."""
     predictions_dir = os.path.join(output_dir, "predictions")
     import glob
@@ -352,13 +357,14 @@ def predictions_for_dataset(output_dir, dataset, seed):
     for path in available:
         if dataset_from_prediction_name(path) == resolved and seed_from_name(path) == int(seed):
             return path, resolved, int(seed)
-    raise SystemExit(f"No prediction file for dataset {resolved!r} seed {seed} in {predictions_dir}")
+    raise SystemExit(
+        f"No prediction file for dataset {resolved!r} seed {seed} in {predictions_dir}")
 
 
 # -------------------------------
 # Panel A: log-odds ratio by biochemical class
 # -------------------------------
-def amino_acid_metrics(data):
+def amino_acid_metrics(data: pd.DataFrame) -> Tuple[pd.DataFrame, pd.DataFrame]:
     """Per amino acid, count TP/TN/FP/FN over every residue of every protein."""
     aa_counts = defaultdict(lambda: {"TP": 0, "TN": 0, "FP": 0, "FN": 0})
 
@@ -388,8 +394,10 @@ def amino_acid_metrics(data):
         / ((metrics_df["FP"] + LOG_ODDS_EPS) * (metrics_df["FN"] + LOG_ODDS_EPS))
     )
     # Per-amino-acid precision/recall/F1, useful for the response letter.
-    metrics_df["Precision"] = metrics_df["TP"] / (metrics_df["TP"] + metrics_df["FP"]).replace(0, np.nan)
-    metrics_df["Recall"] = metrics_df["TP"] / (metrics_df["TP"] + metrics_df["FN"]).replace(0, np.nan)
+    metrics_df["Precision"] = (
+        metrics_df["TP"] / (metrics_df["TP"] + metrics_df["FP"]).replace(0, np.nan))
+    metrics_df["Recall"] = (
+        metrics_df["TP"] / (metrics_df["TP"] + metrics_df["FN"]).replace(0, np.nan))
     metrics_df["F1"] = (2 * metrics_df["Precision"] * metrics_df["Recall"]
                         / (metrics_df["Precision"] + metrics_df["Recall"]))
     metrics_df["Total"] = metrics_df[["TP", "TN", "FP", "FN"]].sum(axis=1)
@@ -406,7 +414,7 @@ def amino_acid_metrics(data):
 # -------------------------------
 # Panel B: RSA of the predicted interface residues
 # -------------------------------
-def hotspot_rsa_from_file(data, rsa_file, match_on):
+def hotspot_rsa_from_file(data: pd.DataFrame, rsa_file: str, match_on: str) -> List[float]:
     """
     RSA of every predicted interface residue, read from the CSV written by
     extract_rsa.py on the machine that holds the structures. No Biopython and
@@ -457,7 +465,8 @@ def hotspot_rsa_from_file(data, rsa_file, match_on):
     return values
 
 
-def hotspot_rsa(data, pdb_dir, pdb_pattern, cache_file):
+def hotspot_rsa(data: pd.DataFrame, pdb_dir: str, pdb_pattern: str,
+                cache_file: Optional[str]) -> List[float]:
     """
     RSA of every predicted interface residue, from the predicted structures.
     Each PDB is parsed once. Cached to `cache_file`, which makes later runs
@@ -483,7 +492,8 @@ def hotspot_rsa(data, pdb_dir, pdb_pattern, cache_file):
     shrake = ShrakeRupley()
     values = []
 
-    valid = data[data["hotspot_pred"].notna() & (data["hotspot_pred"].astype(str).str.strip() != "")]
+    valid = data[data["hotspot_pred"].notna()
+                 & (data["hotspot_pred"].astype(str).str.strip() != "")]
     grouped = valid.groupby("uniprot_id")
     total = len(grouped)
     print(f"🔬 Computing SASA for {total} structures in {pdb_dir}")
@@ -532,7 +542,7 @@ def hotspot_rsa(data, pdb_dir, pdb_pattern, cache_file):
 TITLE_SIZE, LABEL_SIZE, TICK_SIZE, PANEL_SIZE, ANNOT_SIZE = 10, 9.5, 8.5, 11, 8.5
 
 
-def log_odds_limits(values):
+def log_odds_limits(values: Any) -> Tuple[float, float]:
     """Fit the bars with a margin, so the shortest one stays visible."""
     lo, hi = float(np.min(values)), float(np.max(values))
     span = hi - lo
@@ -540,7 +550,8 @@ def log_odds_limits(values):
     return lo - pad, hi + 0.55 * pad
 
 
-def panel_log_odds(ax, class_df, paper_ylim):
+def panel_log_odds(ax: Any, class_df: pd.DataFrame, paper_ylim: Any) -> None:
+    """Draw the log-odds ratio of every amino acid class."""
     present = class_df.dropna(subset=["mean"])
     if present.empty:
         ax.text(0.5, 0.5, "no residues to score", transform=ax.transAxes,
@@ -580,7 +591,8 @@ LEGEND_X_FROM = 0.5
 LEGEND_CLEARANCE = 1.7
 
 
-def panel_rsa(ax, rsa_values):
+def panel_rsa(ax: Any, rsa_values: List[float]) -> None:
+    """Draw the histogram of the relative solvent accessibility of the predicted residues."""
     if rsa_values:
         counts, edges, _ = ax.hist(rsa_values, bins=35, color=RSA_COLOR, edgecolor="black",
                                    linewidth=0.5, density=True)
@@ -605,7 +617,8 @@ def panel_rsa(ax, rsa_values):
     ax.grid(axis="y", linestyle="--", alpha=0.2)
 
 
-def panel_per_protein(ax, data):
+def panel_per_protein(ax: Any, data: pd.DataFrame) -> None:
+    """Draw the F1 score against the MCC of every protein."""
     ax.scatter(data["mcc"], data["f1_score"], s=30, color=SCATTER_COLOR,
                edgecolor="black", linewidth=0.4, alpha=0.6)
     ax.set_xlabel("MCC", fontsize=LABEL_SIZE)
@@ -618,7 +631,8 @@ def panel_per_protein(ax, data):
     ax.plot([0, 1], [0, 1], "--", color="gray")
 
 
-def panel_density(ax, data):
+def panel_density(ax: Any, data: pd.DataFrame) -> Tuple[float, float]:
+    """Draw predicted against true interface density; return the Pearson r and p-value."""
     correlation, p_value = pearsonr(data["hotspot_density_pred"], data["hotspot_density_true"])
     ax.scatter(data["hotspot_density_pred"], data["hotspot_density_true"],
                color=DENSITY_COLOR, alpha=0.55, s=35)
@@ -638,8 +652,10 @@ def panel_density(ax, data):
     return correlation, p_value
 
 
-def make_figure(data, class_df, rsa_values, out_dir, stem, paper_ylim, dpi,
-                combined_only=False):
+def make_figure(data: pd.DataFrame, class_df: pd.DataFrame, rsa_values: List[float],
+                out_dir: str, stem: str, paper_ylim: Any, dpi: int,
+                combined_only: bool = False) -> Tuple[float, float]:
+    """Draw the four-panel figure and return the density correlation and its p-value."""
     fig, axes = plt.subplots(2, 2, figsize=(7.2, 7.4), layout="constrained")
     axA, axB, axC, axD = axes[0, 0], axes[0, 1], axes[1, 0], axes[1, 1]
     label_params = dict(size=PANEL_SIZE, weight="bold", ha="right", va="bottom")
@@ -684,7 +700,8 @@ def make_figure(data, class_df, rsa_values, out_dir, stem, paper_ylim, dpi,
 # -------------------------------
 # Main
 # -------------------------------
-def main():
+def main() -> None:
+    """Analyse the ZK448 predictions and draw the figure."""
     parser = argparse.ArgumentParser(description="ZK448 prediction analysis (Figure 5)")
 
     source = parser.add_argument_group("input: either an evaluation CSV, or predictions")

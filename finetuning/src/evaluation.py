@@ -1,5 +1,6 @@
+from typing import Any, Dict
+
 import numpy as np
-import torch
 from sklearn.metrics import accuracy_score, f1_score, matthews_corrcoef, roc_auc_score
 
 # -------------------------------
@@ -16,7 +17,8 @@ DECISION_THRESHOLD = 0.6
 # -------------------------------
 # Metrics
 # -------------------------------
-def compute_metrics(pred):
+def compute_metrics(pred: Any) -> Dict[str, float]:
+    """Compute accuracy, F1, MCC and ROC AUC of a Trainer prediction over the labelled residues."""
     logits = pred.predictions
     labels = pred.label_ids
 

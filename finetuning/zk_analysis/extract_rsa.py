@@ -39,6 +39,7 @@ import os
 import shutil
 import sys
 import tempfile
+from typing import List, Sequence
 
 import pandas as pd
 
@@ -51,14 +52,16 @@ MAX_ASA = {
 }
 
 
-def structure_files(pdb_dir, patterns):
+def structure_files(pdb_dir: str, patterns: Sequence[str]) -> List[str]:
+    """Return the sorted structure files of a directory that match any of the patterns."""
     files = []
     for pattern in patterns:
         files.extend(glob.glob(os.path.join(pdb_dir, pattern)))
     return sorted(set(files))
 
 
-def protein_id_from_path(path, suffix):
+def protein_id_from_path(path: str, suffix: str) -> str:
+    """Return the protein id of a structure file: its name without gz and suffix."""
     name = os.path.basename(path)
     if name.endswith(".gz"):
         name = name[:-3]
@@ -67,7 +70,8 @@ def protein_id_from_path(path, suffix):
     return os.path.splitext(name)[0]
 
 
-def main():
+def main() -> None:
+    """Write the per-residue RSA of every structure of a directory to a CSV."""
     parser = argparse.ArgumentParser(
         description="Per-residue RSA from predicted structures, for zk_analysis.py"
     )

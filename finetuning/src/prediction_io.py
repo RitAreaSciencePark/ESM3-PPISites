@@ -1,4 +1,5 @@
 import os
+from typing import List, Optional, Sequence, Tuple
 
 import numpy as np
 import pandas as pd
@@ -14,8 +15,8 @@ ID_COLUMN_CANDIDATES = [
 ]
 
 
-def protein_ids_from_sequences(sequences, id_list):
-    
+def protein_ids_from_sequences(sequences: Sequence[str], id_list: Optional[Sequence]) -> List[str]:
+    """Check the protein ids (one per sequence, non-empty, unique) and return them as text."""
     if id_list is None:
         raise SystemExit(
             "No protein identifiers were given. Pass --id_column naming the column of "
@@ -45,8 +46,8 @@ def protein_ids_from_sequences(sequences, id_list):
     return ids
 
 
-def read_id_column(csv_path, id_column, n_expected):
-    
+def read_id_column(csv_path: str, id_column: Optional[str], n_expected: int) -> list:
+    """Read the protein ids of a test CSV, from id_column or from a known column name."""
     try:
         df = pd.read_csv(csv_path)
     except Exception as exc:  # noqa: BLE001
@@ -83,8 +84,11 @@ def read_id_column(csv_path, id_column, n_expected):
 # -------------------------------
 # Per-residue dump
 # -------------------------------
-def save_residue_predictions(logits, labels, protein_ids, out_path, write_labels=True,
-                             sequences=None, threshold=DEFAULT_THRESHOLD):
+def save_residue_predictions(logits: np.ndarray, labels: np.ndarray, protein_ids: Sequence[str],
+                             out_path: str, write_labels: bool = True,
+                             sequences: Optional[Sequence[str]] = None,
+                             threshold: float = DEFAULT_THRESHOLD) -> pd.DataFrame:
+    """Write one row per residue (probability and call at the threshold) and return the table."""
     logits = np.asarray(logits)
     if logits.ndim == 3 and logits.shape[-1] == 1:
         logits = logits[..., 0]
@@ -106,7 +110,8 @@ def save_residue_predictions(logits, labels, protein_ids, out_path, write_labels
         valid = labels[i] != -100
         n_valid = int(valid.sum())
         if n_valid == 0:
-            print(f"⚠️  protein {protein_ids[i]} has no valid residue in the predictions.", flush=True)
+            print(f"⚠️  protein {protein_ids[i]} has no valid residue in the predictions.",
+                  flush=True)
             continue
         rows_pid.append(np.repeat(protein_ids[i], n_valid))
         rows_seq.append(np.repeat(i, n_valid))
@@ -139,7 +144,7 @@ def save_residue_predictions(logits, labels, protein_ids, out_path, write_labels
     return df
 
 
-def residue_letters(sequence, n_expected, protein_id):
+def residue_letters(sequence: str, n_expected: int, protein_id: str) -> np.ndarray:
     """The amino acids of one protein, as an array of single characters."""
     letters = list(sequence)
     if len(letters) != n_expected:
@@ -150,8 +155,11 @@ def residue_letters(sequence, n_expected, protein_id):
     return np.asarray(letters, dtype=object)
 
 
-def save_residue_probabilities(prob_arrays, protein_ids, out_path, label_arrays=None,
-                               sequences=None, threshold=DEFAULT_THRESHOLD):
+def save_residue_probabilities(prob_arrays: Sequence[np.ndarray], protein_ids: Sequence[str],
+                               out_path: str, label_arrays: Optional[Sequence] = None,
+                               sequences: Optional[Sequence[str]] = None,
+                               threshold: float = DEFAULT_THRESHOLD) -> pd.DataFrame:
+    """Write one row per residue from probability arrays and return the table."""
     if len(prob_arrays) != len(protein_ids):
         raise ValueError(
             f"{len(protein_ids)} protein ids for {len(prob_arrays)} predicted proteins"
@@ -208,7 +216,7 @@ CHAIN_COLUMNS = {"pdb_id", "chain", "sequence", "prediction"}
 RESIDUE_COLUMNS = {"protein_id", "residue_index", "prob"}
 
 
-def prediction_shape(df):
+def prediction_shape(df: pd.DataFrame) -> Optional[str]:
     """
     Which of the two shapes a prediction table is, by its columns:
 
@@ -225,12 +233,12 @@ def prediction_shape(df):
     return None
 
 
-def format_prob_string(probs, decimals=PROB_DECIMALS):
+def format_prob_string(probs: Sequence[float], decimals: int = PROB_DECIMALS) -> str:
     """Per-residue probabilities as one ';'-separated string, one per residue."""
     return PROB_SEP.join(f"{float(p):.{decimals}f}" for p in np.asarray(probs, dtype=float))
 
 
-def parse_prob_string(text, where="prediction"):
+def parse_prob_string(text: str, where: str = "prediction") -> np.ndarray:
     """Inverse of format_prob_string. Returns a float array."""
     parts = [piece for piece in str(text).strip().split(PROB_SEP) if piece != ""]
     try:
@@ -239,7 +247,7 @@ def parse_prob_string(text, where="prediction"):
         raise ValueError(f"{where}: not a list of probabilities ({problem})")
 
 
-def split_protein_id(protein_id):
+def split_protein_id(protein_id: str) -> Tuple[str, str]:
     """7SO5_H -> ("7SO5", "H"). An id with no underscore keeps an empty chain."""
     text = str(protein_id)
     if "_" in text:
@@ -248,8 +256,10 @@ def split_protein_id(protein_id):
     return text, ""
 
 
-def save_chain_predictions(prob_arrays, protein_ids, sequences, out_path,
-                           threshold=DEFAULT_THRESHOLD):
+def save_chain_predictions(prob_arrays: Sequence[np.ndarray], protein_ids: Sequence[str],
+                           sequences: Sequence[str], out_path: str,
+                           threshold: float = DEFAULT_THRESHOLD) -> pd.DataFrame:
+    """Write one row per chain, in the AlphaFold3 shape, and return the table."""
     rows = []
     for protein_id, probs, sequence in zip(protein_ids, prob_arrays, sequences):
         probs = np.asarray(probs, dtype=float)

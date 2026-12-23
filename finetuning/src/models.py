@@ -1,3 +1,5 @@
+from typing import Any, Dict, Optional, Union
+
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -6,7 +8,9 @@ from esm.models.esm3 import ESM3
 from huggingface_hub import PyTorchModelHubMixin  # <-- 1. Import Mixin
 
 
-def focal_loss_with_logits(logits, targets, alpha=0.25, gamma=2.0):
+def focal_loss_with_logits(logits: torch.Tensor, targets: torch.Tensor, alpha: float = 0.25,
+                           gamma: float = 2.0) -> torch.Tensor:
+    """Return the mean focal loss of the logits (currently unused by the model)."""
     bce = F.binary_cross_entropy_with_logits(logits, targets, reduction="none")
     probs = torch.sigmoid(logits)
     p_t = probs * targets + (1 - probs) * (1 - targets)
@@ -16,11 +20,15 @@ def focal_loss_with_logits(logits, targets, alpha=0.25, gamma=2.0):
     return loss.mean()
 
 class L2Norm(nn.Module):
-    def __init__(self, eps=1e-12):
+    """L2 normalization of the last dimension."""
+
+    def __init__(self, eps: float = 1e-12) -> None:
+        """Store the epsilon of the normalization."""
         super().__init__()
         self.eps = eps
 
-    def forward(self, x):
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """Return x normalized along its last dimension."""
         return F.normalize(x, p=2, dim=-1, eps=self.eps)
 
 
@@ -28,7 +36,13 @@ class L2Norm(nn.Module):
 # Model
 # -------------------------------
 class ModelForResidueClassification(nn.Module, PyTorchModelHubMixin):
-    def __init__(self, model_name: str, pos_weight=None, focal_alpha: float = 0.25, num_unfrozen_layers: int = None, **kwargs):
+    """A pretrained protein language model with a per-residue binary classification head."""
+
+    def __init__(self, model_name: str,
+                 pos_weight: Optional[Union[float, torch.Tensor]] = None,
+                 focal_alpha: float = 0.25, num_unfrozen_layers: Optional[int] = None,
+                 **kwargs: Any) -> None:
+        """Load the backbone, add the head and freeze the backbone when requested."""
         super().__init__()
 
         self.model_name = model_name
@@ -70,7 +84,7 @@ class ModelForResidueClassification(nn.Module, PyTorchModelHubMixin):
         if num_unfrozen_layers is not None:
             self._freeze_backbone(num_unfrozen_layers)
 
-    def _get_transformer_layers(self):
+    def _get_transformer_layers(self) -> nn.ModuleList:
         """Return the ModuleList of transformer blocks for the loaded backbone."""
         if any(x in self.model_name for x in ["ankh", "T5", "t5"]):
             # T5EncoderModel: layers live at model.encoder.block
@@ -84,7 +98,8 @@ class ModelForResidueClassification(nn.Module, PyTorchModelHubMixin):
             # Generic HF AutoModel (e.g. ESM2 via transformers): model.encoder.layer
             return self.model.encoder.layer
 
-    def _freeze_backbone(self, num_unfrozen_layers: int):
+    def _freeze_backbone(self, num_unfrozen_layers: int) -> None:
+        """Freeze the backbone except its last layers; the head always trains."""
         # 1. Freeze everything in the backbone first
         for param in self.model.parameters():
             param.requires_grad = False
@@ -108,7 +123,9 @@ class ModelForResidueClassification(nn.Module, PyTorchModelHubMixin):
         print(f"✅ Trainable params: {trainable:,} / {total:,} "
               f"({100 * trainable / total:.2f}%)", flush=True)
 
-    def forward(self, input_ids, attention_mask=None, labels=None):
+    def forward(self, input_ids: torch.Tensor, attention_mask: Optional[torch.Tensor] = None,
+                labels: Optional[torch.Tensor] = None) -> Dict[str, Optional[torch.Tensor]]:
+        """Return the logits of every position and the loss when labels are given."""
         # compute logits
         if "esm3" in self.model_name:
             outputs = self.model.forward(sequence_tokens=input_ids)
@@ -128,18 +145,19 @@ class ModelForResidueClassification(nn.Module, PyTorchModelHubMixin):
             mask = labels != -100
             logits_masked = logits[mask]
             labels_masked = labels[mask]
-            
+
             # Handle pos_weight device dynamically
             pw = self.pos_weight.to(logits.device) if self.pos_weight is not None else None
             loss_fn = nn.BCEWithLogitsLoss(pos_weight=pw)
             loss = loss_fn(logits_masked, labels_masked)
-            
-         #   loss = focal_loss_with_logits(logits_masked, labels_masked, alpha=self.focal_alpha, gamma=1.0)
+
+         #   loss = focal_loss_with_logits(logits_masked, labels_masked,
+         #                                 alpha=self.focal_alpha, gamma=1.0)
 
         return {"loss": loss, "logits": logits}
 
     @torch.no_grad()
-    def fit_scaler(self, train_dataset):
+    def fit_scaler(self, train_dataset: Any) -> None:
         """
         Computes per-feature mean/std over all (masked) residue hidden states
         in train_dataset, and stores them in feature_mean / feature_std.

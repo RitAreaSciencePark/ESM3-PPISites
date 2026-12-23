@@ -2,7 +2,10 @@
 
 set -euo pipefail
 
-cd "$(dirname "$0")" || { echo "Cannot reach the script directory"; exit 1; }
+# Run it from the repository root: bash finetuning/run_statistics.sh <experiment_name>
+REPO_DIR=$PWD
+[ "$(basename "$REPO_DIR")" = "ESM3-PPISites" ] && [ -e "$REPO_DIR/.git" ] || { echo "ERROR: run from the root of the ESM3-PPISites repository (where .git is)" >&2; exit 1; }
+cd "$REPO_DIR/finetuning" || exit 1
 export PYTHONPATH="$(pwd)${PYTHONPATH:+:$PYTHONPATH}"
 echo "Working directory: $(pwd)"
 
@@ -16,7 +19,14 @@ if [[ -z "$SELECT_SCRIPT" || ! -f src/ppi_metrics.py || ! -f src/seed_tables.py 
     exit 1
 fi
 
-[[ -f ../ppi_h100/bin/activate ]] && source ../ppi_h100/bin/activate
+# Environment created by data_preprocessing/slurm/00_setup.slurm (launch.sh installs it when missing)
+CONFIG_FILE=$REPO_DIR/data_preprocessing/config/pipeline.json
+CONDA_ENV=$(jq -r '.conda_env' "$CONFIG_FILE")
+set +u   # the conda scripts use unset variables
+set -a; source "$REPO_DIR/.env"; set +a
+source "${CONDA_SH:?CONDA_SH missing in .env: run data_preprocessing/slurm/00_setup.slurm first}"
+conda activate "$CONDA_ENV" || { echo "ERROR: conda environment $CONDA_ENV not found: run finetuning/launch.sh or 00_setup.slurm first" >&2; exit 1; }
+set -u
 
 DATASET="${1:-${DATASET:-}}"
 FT_OUTPUT_DIR="${FT_OUTPUT_DIR:-results_finetuning}"

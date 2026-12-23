@@ -6,6 +6,8 @@ import json
 import os
 import pickle
 import sys
+from types import ModuleType
+from typing import Any, Callable, List, Optional, Sequence, Tuple
 
 import numpy as np
 import pandas as pd
@@ -28,7 +30,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 
-def project_module(name, required=True):
+def project_module(name: str, required: bool = True) -> Optional[ModuleType]:
     """Import `src.<name>`, or `<name>`; None when absent and not required."""
     problems = []
     for candidate in (f"src.{name}", name):
@@ -59,7 +61,8 @@ def project_module(name, required=True):
 # -------------------------------
 # Input
 # -------------------------------
-def read_sequences(input_file, dataset_type):
+def read_sequences(input_file: str,
+                   dataset_type: str) -> Tuple[List[str], Optional[List[List[int]]]]:
     """
     Sequences and per-residue labels from the input CSV.
 
@@ -118,7 +121,7 @@ def read_sequences(input_file, dataset_type):
     return sequences, labels
 
 
-def read_id_column(csv_path, id_column, n_expected):
+def read_id_column(csv_path: str, id_column: Optional[str], n_expected: int) -> list:
     """The protein identifiers from the input CSV. Never invents one."""
     try:
         frame = pd.read_csv(csv_path)
@@ -151,7 +154,7 @@ def read_id_column(csv_path, id_column, n_expected):
     )
 
 
-def protein_ids(sequences, id_list):
+def protein_ids(sequences: Sequence[str], id_list: Sequence) -> List[str]:
     """One identifier per protein: unique, non-empty, in the file's order."""
     if len(id_list) != len(sequences):
         raise SystemExit(
@@ -176,7 +179,8 @@ def protein_ids(sequences, id_list):
 # -------------------------------
 # Model
 # -------------------------------
-def model_name_from_run(output_dir, dataset, seed, fallback):
+def model_name_from_run(output_dir: str, dataset: Optional[str], seed: Optional[int],
+                        fallback: Optional[str]) -> str:
     """The base model of the run, from the params pickle train_finetuning saved."""
     if fallback:
         return fallback
@@ -197,7 +201,7 @@ def model_name_from_run(output_dir, dataset, seed, fallback):
     return DEFAULT_MODEL_NAME
 
 
-def build_tokenizer(model_name):
+def build_tokenizer(model_name: str) -> Any:
     """The same tokenizer training used, chosen by the base model's name."""
     if any(x in model_name for x in ["ankh", "T5", "t5"]):
         from transformers import T5Tokenizer
@@ -209,7 +213,7 @@ def build_tokenizer(model_name):
     return AutoTokenizer.from_pretrained(model_name)
 
 
-def load_model(model_dir, model_name):
+def load_model(model_dir: str, model_name: str) -> Any:
     """The saved checkpoint, on the GPU when there is one, in eval mode."""
     import torch
 
@@ -253,7 +257,7 @@ def load_model(model_dir, model_name):
     return model
 
 
-def placeholder_labels(sequences, tokenizer):
+def placeholder_labels(sequences: Sequence[str], tokenizer: Any) -> list:
     """
     The dataset class needs a label per residue to build its tensors. These
     stand in for ground truth that does not exist: they only drive the padding
@@ -276,7 +280,7 @@ def placeholder_labels(sequences, tokenizer):
 # -------------------------------
 # Full-length coverage
 # -------------------------------
-def chunk_plan(length, window, overlap):
+def chunk_plan(length: int, window: int, overlap: int) -> List[Tuple[int, int]]:
     """Spans covering [0, length) in windows of `window`, overlapping by `overlap`."""
     if window <= 0:
         raise ValueError("window must be positive")
@@ -294,7 +298,8 @@ def chunk_plan(length, window, overlap):
     return spans
 
 
-def stitch(pieces, spans, length):
+def stitch(pieces: Sequence[np.ndarray], spans: Sequence[Tuple[int, int]],
+           length: int) -> np.ndarray:
     """Average the pieces back into one array of `length`, over the overlaps."""
     total = np.zeros(length, dtype=float)
     count = np.zeros(length, dtype=float)
@@ -312,7 +317,10 @@ def stitch(pieces, spans, length):
     return total / count
 
 
-def predict_full_length(sequences, labels, predict_fn, window=None, overlap=None):
+def predict_full_length(sequences: Sequence[str], labels: Any,
+                        predict_fn: Callable[[Sequence[str], Any], List[np.ndarray]],
+                        window: Optional[int] = None,
+                        overlap: Optional[int] = None) -> List[np.ndarray]:
     """
     Per-residue probabilities covering every residue of every sequence.
 
@@ -362,7 +370,7 @@ def predict_full_length(sequences, labels, predict_fn, window=None, overlap=None
     return probs
 
 
-def probabilities_from_output(logits, label_ids):
+def probabilities_from_output(logits: np.ndarray, label_ids: np.ndarray) -> List[np.ndarray]:
     """Trainer.predict output -> one probability array per protein, unpadded."""
     logits = np.asarray(logits)
     if logits.ndim == 3 and logits.shape[-1] == 1:
@@ -375,14 +383,16 @@ def probabilities_from_output(logits, label_ids):
 # -------------------------------
 # Output
 # -------------------------------
-def complex_of(protein_id):
+def complex_of(protein_id: str) -> str:
     """8VYL_A -> 8VYL. An id with no underscore is its own complex (Q9ZC36)."""
     text = str(protein_id)
     return text.rsplit("_", 1)[0] if "_" in text else text
 
 
-def write_chains(probs, ids, sequences, out_path, threshold=None, decimals=2):
-    
+def write_chains(probs: Sequence[np.ndarray], ids: Sequence[str], sequences: Sequence[str],
+                 out_path: str, threshold: Optional[float] = None,
+                 decimals: int = 2) -> pd.DataFrame:
+    """Write one row per chain, with its per-residue probabilities, and return the table."""
     rows = []
     for protein_id, values, sequence in zip(ids, probs, sequences):
         values = np.asarray(values, dtype=float)
@@ -416,7 +426,9 @@ def write_chains(probs, ids, sequences, out_path, threshold=None, decimals=2):
     return frame
 
 
-def write_probabilities(probs, ids, sequences, out_path, labels=None, threshold=None):
+def write_probabilities(probs: Sequence[np.ndarray], ids: Sequence[str], sequences: Sequence[str],
+                        out_path: str, labels: Optional[Sequence] = None,
+                        threshold: Optional[float] = None) -> pd.DataFrame:
     """One row per residue: ids, the amino acid, the label if any, and prob."""
     rows_pid, rows_seq, rows_res, rows_aa, rows_prob, rows_label = [], [], [], [], [], []
     for index, (protein_id, values, sequence) in enumerate(zip(ids, probs, sequences)):
@@ -466,7 +478,8 @@ def write_probabilities(probs, ids, sequences, out_path, labels=None, threshold=
     return frame
 
 
-def main():
+def main() -> None:
+    """Predict per-residue probabilities with the final model and write them."""
     parser = argparse.ArgumentParser(
         description="Forward pass with the final model, per-residue probabilities out"
     )
@@ -556,7 +569,8 @@ def main():
         ),
     )
 
-    def predict_fn(batch_sequences, batch_labels):
+    def predict_fn(batch_sequences: Sequence[str], batch_labels: Any) -> List[np.ndarray]:
+        """Return the unpadded per-residue probabilities of a batch of sequences."""
         output = trainer.predict(
             ResidueInterfaceDataset(batch_sequences, batch_labels, tokenizer))
         logits = output.predictions

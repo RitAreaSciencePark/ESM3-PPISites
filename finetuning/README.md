@@ -4,6 +4,12 @@ Fine-tuning ESM3 for protein–protein interaction site prediction, and the
 analysis that goes with it.
 
 
+Run the training and statistics commands (sections 2 and 3) from the repository
+root (where `.git` is): the scripts refuse to start anywhere else. They use the
+conda environment of `data_preprocessing/slurm/00_setup.slurm` (installed by
+`launch.sh` when missing, which needs the `.env` of the repository root).
+Logs go to `logs/finetuning/`.
+
 ## 1. Configure
 
 `train_jobs.csv`, one row per experiment:
@@ -22,21 +28,23 @@ EvolutionaryScale/esm3-sm-open-v1,../data/PDBbind-1340_train.csv,../data/PDBbind
 ## 2. Train
 
 ```
-mkdir -p logs/      
-sbatch launch.sh train_jobs.csv
+mkdir -p logs/finetuning
+sbatch finetuning/launch.sh finetuning/train_jobs.csv
 ```
 
 
 ## 3. Calculate performances statistics
 
 ```
-bash run_statistics.sh BioLiP-3433_train
+bash finetuning/run_statistics.sh BioLiP-3433_train
 ```
 
 The argument is the experiment name. This ranks the seeds on validation,
 saves the best one as the final model, and writes to `tables/tables_<name>/`:
 
 ## 4. Predict on a test set
+
+Sections 4 and 5 are run from `finetuning/`.
 
 ```
 python src/run_predictions.py \

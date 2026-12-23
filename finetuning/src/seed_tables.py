@@ -4,6 +4,7 @@ import glob
 import os
 import re
 import sys
+from typing import Any, Dict, Optional, Tuple
 
 import numpy as np
 import pandas as pd
@@ -25,7 +26,8 @@ from src.ppi_metrics import (
 CV_NAME = re.compile(r"^preds_[^_]+_(?P<dataset>.+)_seed[_-]?(?P<seed>\d+)_fold(?P<fold>\d+)\.csv$")
 
 
-def load_cv_runs(pattern, dataset=None):
+def load_cv_runs(pattern: str,
+                 dataset: Optional[str] = None) -> Dict[Tuple[int, int], pd.DataFrame]:
     """
     Returns {(seed, fold): dataframe} for the per-fold prediction files.
 
@@ -80,7 +82,7 @@ def load_cv_runs(pattern, dataset=None):
     return runs
 
 
-def run_columns(key):
+def run_columns(key: Any) -> Dict[str, int]:
     """The identifying columns of a run: a seed, and a fold when there is one."""
     if isinstance(key, tuple):
         seed, fold = key
@@ -88,7 +90,8 @@ def run_columns(key):
     return {"seed": key}
 
 
-def main():
+def main() -> None:
+    """Build the seed-variation and cutoff tables as CSV files."""
     parser = argparse.ArgumentParser(description="Seed variation and cutoff tables, as CSV")
     parser.add_argument("--finetuned", required=True,
                         help="Glob of the finetuned prediction files, one per training seed")
@@ -149,7 +152,8 @@ def main():
     point = {(threshold, key): all_metrics(labels, probs[key], threshold)
              for threshold in all_thresholds for key in probs}
 
-    def values(threshold, tag, seeds, metric):
+    def values(threshold: float, tag: str, seeds: list, metric: str) -> list:
+        """Return the metric of every run of a model at a cutoff."""
         return [point[(threshold, (tag, s))][metric] for s in seeds]
 
     models = ([("frozen", args.frozen_name, frozen_seeds)] if with_frozen else []) \
@@ -157,7 +161,8 @@ def main():
 
     os.makedirs(args.out_dir, exist_ok=True)
 
-    def save(frame, name):
+    def save(frame: pd.DataFrame, name: str) -> None:
+        """Save a table as <name>.csv in the output directory."""
         path = os.path.join(args.out_dir, f"{name}.csv")
         frame.to_csv(path, index=False)
         print(f"Saved {path}")
@@ -202,8 +207,9 @@ def main():
         if with_frozen:
             row = {"Cutoff": f"{threshold:.1f}", "Model": "Delta (FT - frozen)"}
             for metric in METRIC_ORDER:
-                row[METRIC_LABELS[metric]] = (
-                    f"{np.nanmean(values(threshold, 'ft', ft_seeds, metric)) - np.nanmean(values(threshold, 'frozen', frozen_seeds, metric)):.3f}")
+                delta = (np.nanmean(values(threshold, 'ft', ft_seeds, metric))
+                         - np.nanmean(values(threshold, 'frozen', frozen_seeds, metric)))
+                row[METRIC_LABELS[metric]] = f"{delta:.3f}"
             rows.append(row)
     save(pd.DataFrame(rows), "table_thresholds")
 

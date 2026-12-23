@@ -24,15 +24,14 @@ python src/select_best_seed.py --output_dir results_finetuning --metric eval_mcc
 import argparse
 import glob
 import json
-import pickle
-import shutil
 import os
+import pickle
 import re
+import shutil
+import sys
+from typing import Optional, Tuple
 
 import pandas as pd
-
-import os
-import sys
 
 # Run as `python src/select_best_seed.py ...` from anywhere: put the project
 # root on sys.path so `src.*` imports resolve.
@@ -41,21 +40,22 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from src.ppi_metrics import resolve_dataset
 
 
-def seed_from_name(path):
+def seed_from_name(path: str) -> int:
+    """Return the seed written in a file name (seed<N>)."""
     m = re.search(r"seed[_-]?(\d+)", os.path.basename(path))
     if not m:
         raise ValueError(f"Cannot read a seed from the file name: {path}")
     return int(m.group(1))
 
 
-def dataset_from_name(path):
+def dataset_from_name(path: str) -> Optional[str]:
     """training_metrics_<dataset>_seed<seed>.csv -> <dataset>"""
     base = os.path.basename(path)
     m = re.match(r"training_metrics_(.+)_seed[_-]?\d+\.csv$", base)
     return m.group(1) if m else None
 
 
-def base_model_of(output_dir, dataset, seed):
+def base_model_of(output_dir: str, dataset: str, seed: int) -> Optional[str]:
     """The base model name from the params pickle train_finetuning.py saved."""
     exact = os.path.join(output_dir, "results", f"params_dict_{dataset}_seed{int(seed)}.pkl")
     candidates = [exact] if os.path.exists(exact) else sorted(
@@ -75,12 +75,12 @@ WEIGHT_FILES = ("pytorch_model.bin", "model.safetensors", "pytorch_model.bin.ind
                 "model.safetensors.index.json")
 
 
-def has_weights(directory):
+def has_weights(directory: str) -> bool:
     """True when the directory itself holds the weights, not only checkpoints."""
     return any(os.path.exists(os.path.join(directory, name)) for name in WEIGHT_FILES)
 
 
-def newest_checkpoint(directory):
+def newest_checkpoint(directory: str) -> Optional[str]:
     """The checkpoint-<step> subdirectory with the highest step, if any."""
     found = []
     for name in os.listdir(directory):
@@ -90,7 +90,7 @@ def newest_checkpoint(directory):
     return max(found)[1] if found else None
 
 
-def resolve_source(checkpoint):
+def resolve_source(checkpoint: str) -> Tuple[str, bool]:
     """
     What to copy, and what to leave behind.
 
@@ -110,7 +110,8 @@ def resolve_source(checkpoint):
     return checkpoint, False
 
 
-def save_final_model(final_path, winner, args, dataset, summary_path):
+def save_final_model(final_path: str, winner: dict, args: argparse.Namespace, dataset: str,
+                     summary_path: str) -> None:
     """Copy (or symlink) the winning checkpoint to `final_path`, with a record."""
     source, skip_checkpoints = resolve_source(os.path.abspath(winner["checkpoint"]))
     if os.path.lexists(final_path):
@@ -155,7 +156,7 @@ def save_final_model(final_path, winner, args, dataset, summary_path):
     print(f"Selection recorded in {record_path}")
 
 
-def link_stable_name(models_dir, final_path):
+def link_stable_name(models_dir: str, final_path: str) -> None:
     """
     models/final_model, pointing at the directory just written.
 
@@ -176,7 +177,8 @@ def link_stable_name(models_dir, final_path):
     print(f"{link} -> {final_path}")
 
 
-def main():
+def main() -> None:
+    """Rank the seeds on validation, record the winner and save it as the final model."""
     parser = argparse.ArgumentParser(description="Select the best seed by validation score")
     parser.add_argument("--output_dir", default="results_finetuning",
                         help="The --output_dir given to train_finetuning.py")
@@ -257,8 +259,10 @@ def main():
         best_idx = series.idxmax() if args.greater_is_better else series.idxmin()
         best = df.loc[best_idx]
 
-        checkpoint = os.path.join(models_dir, f"model_{dataset}", f"seed_{seed}") if dataset else None
-        preds = os.path.join(predictions_dir, f"preds_ft_{dataset}_seed{seed}.csv") if dataset else None
+        checkpoint = (os.path.join(models_dir, f"model_{dataset}", f"seed_{seed}")
+                      if dataset else None)
+        preds = (os.path.join(predictions_dir, f"preds_ft_{dataset}_seed{seed}.csv")
+                 if dataset else None)
 
         row = {
             "seed": seed,

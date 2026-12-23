@@ -8,18 +8,25 @@
 #SBATCH --mem=100G
 #SBATCH --time=14:00:00
 #SBATCH --array=0-4
-#SBATCH --output=logs/Final_training_H100_seed_%a_%A.out
+#SBATCH --output=logs/finetuning/Final_training_H100_seed_%a_%A.out
 
 # -----------------------------------------------------------------------------
 # One seed per array task, so the five trainings run in parallel and each keeps
 # your original 14h walltime instead of sharing it.
 #
-#   mkdir -p logs/final/re2 logs/done     # the --output directory must exist
-#   sbatch launch.sh                        all five seeds, train_jobs.csv
-#   sbatch launch.sh other_jobs.csv         another configuration file
-#   sbatch --array=2 launch.sh              just SEEDS[2], i.e. seed 44
-#   ./launch.sh 42                          outside SLURM, one seed
-#   ./launch.sh other_jobs.csv 42           that file, one seed
+# Run everything from the repository root (where .git is); the script refuses
+# to start anywhere else. Logs go to logs/finetuning/.
+#
+#   mkdir -p logs/finetuning                      # the --output directory must exist
+#   sbatch finetuning/launch.sh                   all five seeds, finetuning/train_jobs.csv
+#   sbatch finetuning/launch.sh finetuning/other_jobs.csv   another configuration file
+#   sbatch --array=2 finetuning/launch.sh         just SEEDS[2], i.e. seed 44
+#   bash finetuning/launch.sh 42                  outside SLURM, one seed
+#   bash finetuning/launch.sh finetuning/other_jobs.csv 42  that file, one seed
+#
+# The conda environment is the one of data_preprocessing/slurm/00_setup.slurm
+# (conda_env in data_preprocessing/config/pipeline.json). When it does not exist
+# yet, 00_setup.slurm is run first (it needs internet and a filled-in .env).
 #
 # The configuration file is the first argument when it ends in .csv, else
 # train_jobs.csv; CSV_FILE=<path> works too. A row whose val_file cell is empty
@@ -31,19 +38,25 @@
 # Left empty, the naming is exactly as it was.
 #
 # Then:
-#   ./run_statistics.sh <experiment_name>
+#   bash finetuning/run_statistics.sh <experiment_name>
 # -----------------------------------------------------------------------------
 
 # -----------------------------
 # Working directory
 # -----------------------------
-# Quoted, with a fallback that actually fires: an unquoted `cd $SLURM_SUBMIT_DIR`
-# becomes a bare `cd` when the variable is empty, which silently lands in $HOME.
-if [[ -n "${SLURM_SUBMIT_DIR:-}" ]] && cd "$SLURM_SUBMIT_DIR"; then
-    :
-else
-    cd "$(dirname "$0")" || { echo "Cannot reach the script directory"; exit 1; }
-fi
+REPO_DIR=$PWD   # slurm jobs are submitted from the repository root
+[ "$(basename "$REPO_DIR")" = "ESM3-PPISites" ] && [ -e "$REPO_DIR/.git" ] || { echo "ERROR: run from the root of the ESM3-PPISites repository (where .git is)" >&2; exit 1; }
+CONFIG_FILE=$REPO_DIR/data_preprocessing/config/pipeline.json
+
+get_config() {   # get_config KEY: prints the value (lists are space separated)
+  jq -r --arg key "$1" '.[$key] // empty | if type == "array" then join(" ") else . end' "$CONFIG_FILE"
+}
+
+# A configuration file given as argument is relative to the repository root
+if [[ -n "${1:-}" && -f "$1" ]]; then set -- "$(realpath "$1")" "${@:2}"; fi
+
+# The training code and the paths of the csv files (../data/...) are relative to finetuning/
+cd "$REPO_DIR/finetuning" || exit 1
 WORKDIR="$(pwd)"
 echo "Working directory: $WORKDIR"
 
@@ -73,7 +86,28 @@ if (( ${#missing[@]} )); then
 fi
 echo "Preflight OK: train_finetuning.py and all six src modules present"
 
-source ../ppi_h100/bin/activate
+# -----------------------------
+# Environment: the conda env created by data_preprocessing/slurm/00_setup.slurm
+# -----------------------------
+CONDA_ENV=$(get_config conda_env)
+env_ready() {   # true when .env knows conda.sh and the environment exists
+    local conda_sh
+    conda_sh=$(grep '^CONDA_SH=' "$REPO_DIR/.env" 2>/dev/null | cut -d= -f2-)
+    [[ -n "$conda_sh" && -f "$conda_sh" ]] && source "$conda_sh" \
+        && conda env list | awk '{print $1}' | grep -qx "$CONDA_ENV"
+}
+if ! env_ready; then
+    echo "Environment $CONDA_ENV not found: running data_preprocessing/slurm/00_setup.slurm"
+    mkdir -p "$REPO_DIR/logs/finetuning"
+    # flock: the array tasks wait for the first one to finish the setup
+    (
+        flock 9
+        env_ready || (cd "$REPO_DIR" && bash data_preprocessing/slurm/00_setup.slurm)
+    ) 9> "$REPO_DIR/logs/finetuning/env_setup.lock"
+    env_ready || { echo "ERROR: environment $CONDA_ENV still missing after the setup" >&2; exit 1; }
+fi
+set -a; source "$REPO_DIR/.env"; set +a   # HF_TOKEN
+conda activate "$CONDA_ENV"
 
 # --- ADD THIS LINE ---
 echo "Bash check: PYTORCH_ALLOC_CONF is set to: $PYTORCH_ALLOC_CONF"
@@ -113,7 +147,7 @@ echo "Seed for this task: $SEED"
 # -----------------------------
 # CSV configuration
 # -----------------------------
-STAMP_DIR="logs/done"
+STAMP_DIR="$REPO_DIR/logs/finetuning/done"
 mkdir -p "$STAMP_DIR"
 
 tail -n +2 "$CSV_FILE" | tr -d '\r' | while IFS=, read -r model train_file val_file test_file dataset_type epochs lr wd batch_size gradient_batch done_flag experiment_name
