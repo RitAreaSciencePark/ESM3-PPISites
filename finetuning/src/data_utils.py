@@ -17,6 +17,7 @@ def load_biodl_dataset(csv_file, dataset_type):
     return seqs, labels
 """
 
+
 def load_biodl_dataset(csv_file: str, dataset_type: str) -> Tuple[List[str], List[List[int]]]:
     """Read the sequences and the per-residue interface labels of a split CSV."""
     label_column_name = f"{dataset_type}_interface"

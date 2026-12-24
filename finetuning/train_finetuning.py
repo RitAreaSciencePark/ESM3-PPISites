@@ -8,6 +8,9 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 import pandas as pd
 
+# cuBLAS reductions are reproducible only with a fixed workspace, chosen before CUDA starts
+os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
+
 import torch
 
 from transformers import AutoTokenizer, T5Tokenizer
@@ -27,6 +30,7 @@ from src.prediction_io import save_residue_predictions, protein_ids_from_sequenc
 
 DECISION_THRESHOLD = src.evaluation.DECISION_THRESHOLD
 
+
 def set_seed(seed: int = 42) -> None:
     """
     Sets the seed for reproducibility across Python, NumPy, PyTorch, and Hugging Face.
@@ -38,9 +42,12 @@ def set_seed(seed: int = 42) -> None:
     torch.cuda.manual_seed(seed)
     torch.cuda.manual_seed_all(seed)  # For multi-GPU
     torch.backends.cudnn.deterministic = True
-    torch.backends.cudnn.benchmark = True #False
+    torch.backends.cudnn.benchmark = False
+    torch.use_deterministic_algorithms(True, warn_only=True)
 
     print(f"Seed set to {seed} for all random number generators.", flush=True)
+
+
 # -------------------------------
 # Wrapper to guarantee Precision & Recall
 # -------------------------------
@@ -86,6 +93,8 @@ def enhanced_compute_metrics(eval_pred: Any) -> Dict[str, float]:
             metrics["auprc"] = float('nan')
 
     return metrics
+
+
 # -------------------------------
 # Custom Trainer for Train Set Evaluation
 # -------------------------------
@@ -112,6 +121,7 @@ class CustomTrainer(Trainer):
 # -------------------------------
 # Custom Callback for CSV Logging
 # -------------------------------
+
 
 class CSVLoggerCallback(TrainerCallback):
     """
@@ -173,6 +183,8 @@ class CSVLoggerCallback(TrainerCallback):
         # Filter out extra Hugging Face default columns and sort
         df = df[[c for c in self.expected_cols if c in df.columns]]
         df.to_csv(self.file_path, index=False)
+
+
 # -------------------------------
 # One training run (a single seed)
 # -------------------------------
@@ -203,7 +215,7 @@ def run_seed(args: argparse.Namespace, seed: int, datasets: Tuple[Any, Any, Any]
     # Training arguments
     # -------------------------------
     training_args_dict = {
-        "output_dir": model_output_dir, # Checkpoints directly to new model dir
+        "output_dir": model_output_dir,  # Checkpoints directly to new model dir
         "num_train_epochs": args.num_train_epochs,
         "per_device_train_batch_size": args.batch_size,
         "per_device_eval_batch_size": args.batch_size,
@@ -223,6 +235,7 @@ def run_seed(args: argparse.Namespace, seed: int, datasets: Tuple[Any, Any, Any]
         "learning_rate": args.lr,
         "seed": seed,
         "data_seed": seed,
+        "dataloader_num_workers": args.dataloader_workers,
     }
 
     training_args = TrainingArguments(**training_args_dict)
@@ -294,7 +307,7 @@ def run_seed(args: argparse.Namespace, seed: int, datasets: Tuple[Any, Any, Any]
         for k, v in log.items():
             if k == "loss":
                 df_data[epoch]["train_step_loss"] = v
-            elif k != "epoch": #and not k.startswith("test_"):
+            elif k != "epoch":  # and not k.startswith("test_"):
                 df_data[epoch][k] = v
 
     metrics_df = pd.DataFrame(list(df_data.values()))
@@ -333,7 +346,7 @@ def run_seed(args: argparse.Namespace, seed: int, datasets: Tuple[Any, Any, Any]
     # Save details parameters in the performances folder
     params_path = os.path.join(results_output_dir,
                                f"params_dict_{dataset_name}_seed{seed}{run_tag}.pkl")
-    with open(params_path , "wb") as f:
+    with open(params_path, "wb") as f:
         pickle.dump(dict_to_save, f)
 
     print(f"[seed {seed}] Performances and Metrics saved to results folder", flush=True)
@@ -356,6 +369,7 @@ def run_seed(args: argparse.Namespace, seed: int, datasets: Tuple[Any, Any, Any]
     }
 
     return test_metrics, preds_path, artefacts
+
 
 CV_SELECT_METRIC = "eval_f1"
 
@@ -493,9 +507,10 @@ def main() -> None:
     # -------------------------------
     # Argument parser
     # -------------------------------
-    parser = argparse.ArgumentParser(description="Fine-tune ESM2/Ankh on residue classification")
+    parser = argparse.ArgumentParser(
+        description="Fine-tune ESM3, ESM2 or Ankh on residue classification")
 
-    parser.add_argument("--model_name", type=str, default="ElnaggarLab/ankh-large",
+    parser.add_argument("--model_name", type=str, default="EvolutionaryScale/esm3-sm-open-v1",
                         help="Model name or path")
     parser.add_argument("--train_file", type=str, required=True, help="Path to training CSV file")
     parser.add_argument("--val_file", type=str, default="",
@@ -518,6 +533,9 @@ def main() -> None:
     parser.add_argument("--weight_decay", type=float, default=0.05,
                         help="L2 regularization strength")
     parser.add_argument("--lr", type=float, default=5e-5, help="Learning rate")
+    parser.add_argument("--dataloader_workers", type=int, default=4,
+                        help="Processes that tokenize the batches while the GPU trains "
+                             "(0 = in the training process, as before).")
     # --- robustness across training seeds -------------------------------
     parser.add_argument("--seeds", type=str, default="42,43,44,45,46",
                         help="Comma-separated training seeds, one independent run each. "
@@ -550,7 +568,7 @@ def main() -> None:
 
     # -------------------------------
     train_file_name = os.path.basename(args.train_file)
-    #dataset_name = train_file_name.rsplit('.', 1)[0]
+    # dataset_name = train_file_name.rsplit('.', 1)[0]
     dataset_name = args.experiment_name or train_file_name.rsplit('.', 1)[0]
 
     model_output_root = os.path.join(args.output_dir, "models", f"model_{dataset_name}")
@@ -659,9 +677,10 @@ def main() -> None:
     print(summary.to_string(index=False), flush=True)
     print(
         "\nWhen all the seeds have ended, from the repository root: "
-        f"sbatch finetuning/run_statistics.slurm {dataset_name}",
+        f"sbatch finetuning/slurm/run_statistics.slurm {dataset_name}",
         flush=True,
     )
+
 
 # run
 if __name__ == "__main__":

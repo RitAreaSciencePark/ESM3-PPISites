@@ -10,7 +10,7 @@
 
 set -euo pipefail
 
-# Run it from the repository root: sbatch finetuning/run_statistics.slurm <experiment_name>
+# Run it from the repository root: sbatch finetuning/slurm/run_statistics.slurm <experiment_name>
 echo "[SLURM-INFO] $SLURM_JOB_NAME started: job $SLURM_JOB_ID on $(hostname) at $(date)"
 
 final_log() {   # also printed when a step fails

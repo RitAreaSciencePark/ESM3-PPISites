@@ -19,6 +19,7 @@ def focal_loss_with_logits(logits: torch.Tensor, targets: torch.Tensor, alpha: f
     loss = alpha_t * focal_term * bce
     return loss.mean()
 
+
 class L2Norm(nn.Module):
     """L2 normalization of the last dimension."""
 
@@ -62,7 +63,8 @@ class ModelForResidueClassification(nn.Module, PyTorchModelHubMixin):
             self.model = T5EncoderModel.from_pretrained(model_name)
             self.hidden_size = self.model.config.hidden_size
         elif "esm3" in model_name:
-            self.model = ESM3.from_pretrained("esm3_sm_open_v1").float()
+            # the ESM SDK takes its own ids ("esm3_sm_open_v1" and aliases), not Hub repo ids
+            self.model = ESM3.from_pretrained(model_name.split("/")[-1]).float()
             self.hidden_size = self.model.encoder.sequence_embed.weight.shape[1]
         else:
             self.model = AutoModel.from_pretrained(model_name)
@@ -150,9 +152,6 @@ class ModelForResidueClassification(nn.Module, PyTorchModelHubMixin):
             pw = self.pos_weight.to(logits.device) if self.pos_weight is not None else None
             loss_fn = nn.BCEWithLogitsLoss(pos_weight=pw)
             loss = loss_fn(logits_masked, labels_masked)
-
-         #   loss = focal_loss_with_logits(logits_masked, labels_masked,
-         #                                 alpha=self.focal_alpha, gamma=1.0)
 
         return {"loss": loss, "logits": logits}
 

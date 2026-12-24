@@ -3,6 +3,7 @@ from typing import Any, Dict, List
 import torch
 from torch.utils.data import Dataset
 
+
 # -------------------------------
 # Dataset
 # -------------------------------
@@ -26,7 +27,7 @@ class ResidueInterfaceDataset(Dataset):
         seq = self.seqs[idx]
         lab = self.labels[idx]
 
-        #tokenized sequence
+        # tokenized sequence
         encoding = self.tokenizer(
             seq,
             padding="max_length",
@@ -38,14 +39,14 @@ class ResidueInterfaceDataset(Dataset):
         input_ids = encoding["input_ids"].squeeze(0)
         attention_mask = encoding["attention_mask"].squeeze(0)
 
-        #labels
+        # labels
         label_tensor = torch.full((self.max_length,), -100, dtype=torch.float)
         start_idx = 1
         end_idx = min(len(lab) + start_idx, self.max_length - 1)
         label_tensor[start_idx:end_idx] = torch.tensor(
             lab[: end_idx - start_idx], dtype=torch.float)
 
-        #return
+        # return
         return {
             "input_ids": input_ids,
             "attention_mask": attention_mask,

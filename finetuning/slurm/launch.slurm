@@ -18,11 +18,11 @@
 # to start anywhere else. Logs go to logs/finetuning/.
 #
 #   mkdir -p logs/finetuning                      # the --output directory must exist
-#   sbatch finetuning/launch.sh                   all five seeds, finetuning/train_jobs.csv
-#   sbatch finetuning/launch.sh finetuning/other_jobs.csv   another configuration file
-#   sbatch --array=2 finetuning/launch.sh         just SEEDS[2], i.e. seed 44
-#   bash finetuning/launch.sh 42                  outside SLURM, one seed
-#   bash finetuning/launch.sh finetuning/other_jobs.csv 42  that file, one seed
+#   sbatch finetuning/slurm/launch.slurm                   all five seeds, finetuning/train_jobs.csv
+#   sbatch finetuning/slurm/launch.slurm finetuning/other_jobs.csv   another configuration file
+#   sbatch --array=2 finetuning/slurm/launch.slurm         just SEEDS[2], i.e. seed 44
+#   bash finetuning/slurm/launch.slurm 42                  outside SLURM, one seed
+#   bash finetuning/slurm/launch.slurm finetuning/other_jobs.csv 42  that file, one seed
 #
 # The conda environment is the one of data_preprocessing/slurm/00_setup.slurm
 # (conda_env in data_preprocessing/config/pipeline.json). When it does not exist
@@ -38,7 +38,7 @@
 # Left empty, the naming is exactly as it was.
 #
 # Then:
-#   sbatch finetuning/run_statistics.slurm <experiment_name>   (once all the seeds ended)
+#   sbatch finetuning/slurm/run_statistics.slurm <experiment_name>   (once all the seeds ended)
 # -----------------------------------------------------------------------------
 
 # -----------------------------
@@ -117,7 +117,7 @@ echo "Bash check: PYTORCH_ALLOC_CONF is set to: $PYTORCH_ALLOC_CONF"
 # -----------------------------
 SEEDS=(42 43 44 45 46)
 
-# The configuration file comes first when it is one: ./launch.sh jobs.csv 43
+# The configuration file comes first when it is one: ./slurm/launch.slurm jobs.csv 43
 CSV_FILE="${CSV_FILE:-train_jobs.csv}"
 if [[ -n "${1:-}" && ( -f "$1" || "$1" == *.csv ) ]]; then
     CSV_FILE="$1"
@@ -125,13 +125,13 @@ if [[ -n "${1:-}" && ( -f "$1" || "$1" == *.csv ) ]]; then
 fi
 if [[ ! -f "$CSV_FILE" ]]; then
     echo "No configuration file at $CSV_FILE"
-    echo "Pass one as the first argument: ./launch.sh <jobs>.csv [SEED]"
+    echo "Pass one as the first argument: ./slurm/launch.slurm <jobs>.csv [SEED]"
     exit 1
 fi
 echo "Configuration: $CSV_FILE"
 
 if [[ -n "${1:-}" ]]; then
-    SEED="$1"                                   # explicit: ./launch.sh 43
+    SEED="$1"                                   # explicit: ./slurm/launch.slurm 43
 elif [[ -n "$SLURM_ARRAY_TASK_ID" ]]; then
     SEED="${SEEDS[$SLURM_ARRAY_TASK_ID]}"       # one seed per array task
 else
@@ -147,7 +147,7 @@ echo "Seed for this task: $SEED"
 # -----------------------------
 # CSV configuration
 # -----------------------------
-STAMP_DIR="$REPO_DIR/logs/finetuning/done"
+STAMP_DIR="${STAMP_DIR:-$REPO_DIR/logs/finetuning/done}"
 mkdir -p "$STAMP_DIR"
 
 tail -n +2 "$CSV_FILE" | tr -d '\r' | while IFS=, read -r model train_file val_file test_file dataset_type epochs lr wd batch_size gradient_batch done_flag experiment_name
@@ -213,7 +213,7 @@ do
         exp_args=(--experiment_name "$experiment_name")
     fi
 
-    OUTPUT_DIR="results_finetuning/"
+    OUTPUT_DIR="${FT_OUTPUT_DIR:-results_finetuning/}"
     mkdir -p "$OUTPUT_DIR"
 
     # -----------------------------

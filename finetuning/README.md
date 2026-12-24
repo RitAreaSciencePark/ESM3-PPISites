@@ -7,7 +7,7 @@ analysis that goes with it.
 Run the training and statistics commands (sections 2 and 3) from the repository
 root (where `.git` is): the scripts refuse to start anywhere else. They use the
 conda environment of `data_preprocessing/slurm/00_setup.slurm` (installed by
-`launch.sh` when missing, which needs the `.env` of the repository root).
+`launch.slurm` when missing, which needs the `.env` of the repository root).
 Logs go to `logs/finetuning/`.
 
 ## 1. Configure
@@ -29,14 +29,14 @@ EvolutionaryScale/esm3-sm-open-v1,../data/PDBbind-1340_train.csv,../data/PDBbind
 
 ```
 mkdir -p logs/finetuning
-sbatch finetuning/launch.sh finetuning/train_jobs.csv
+sbatch finetuning/slurm/launch.slurm finetuning/train_jobs.csv
 ```
 
 
 ## 3. Calculate performances statistics
 
 ```
-sbatch finetuning/run_statistics.slurm BioLiP-3433_train
+sbatch finetuning/slurm/run_statistics.slurm BioLiP-3433_train
 ```
 
 The argument is the experiment name. This ranks the seeds on validation,
