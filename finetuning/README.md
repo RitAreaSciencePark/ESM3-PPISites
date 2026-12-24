@@ -36,7 +36,7 @@ sbatch finetuning/launch.sh finetuning/train_jobs.csv
 ## 3. Calculate performances statistics
 
 ```
-bash finetuning/run_statistics.sh BioLiP-3433_train
+sbatch finetuning/run_statistics.slurm BioLiP-3433_train
 ```
 
 The argument is the experiment name. This ranks the seeds on validation,

@@ -638,8 +638,7 @@ def main() -> None:
         prediction_files[seed] = preds_path
 
     # -------------------------------
-    # Mean +/- SD across seeds (the summary table of the paper is built from
-    # these numbers by seed_ci_tables.py, which also adds the bootstrap CIs)
+    # Mean +/- SD across seeds
     # -------------------------------
     seeds_df = pd.DataFrame(all_test_metrics)
     per_seed_path = os.path.join(results_output_dir, f"test_metrics_per_seed_ft_{dataset_name}.csv")
@@ -659,8 +658,8 @@ def main() -> None:
     print(f"Mean ± SD across seeds: {summary_path}", flush=True)
     print(summary.to_string(index=False), flush=True)
     print(
-        "\nNext: seed_ci_tables.py builds the tables from the files in "
-        f"{predictions_dir}, and bootstrap_ci.py the confidence intervals.",
+        "\nWhen all the seeds have ended, from the repository root: "
+        f"sbatch finetuning/run_statistics.slurm {dataset_name}",
         flush=True,
     )
 

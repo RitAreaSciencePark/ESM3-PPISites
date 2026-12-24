@@ -1,10 +1,33 @@
 #!/bin/bash
+#SBATCH --job-name=statistics
+#SBATCH --partition=GENOA
+#SBATCH --nodes=1
+#SBATCH --ntasks-per-node=1
+#SBATCH --cpus-per-task=2
+#SBATCH --mem=8G
+#SBATCH --time=00:40:00
+#SBATCH --output=logs/finetuning/statistics_%j.out
 
 set -euo pipefail
 
-# Run it from the repository root: bash finetuning/run_statistics.sh <experiment_name>
-REPO_DIR=$PWD
+# Run it from the repository root: sbatch finetuning/run_statistics.slurm <experiment_name>
+echo "[SLURM-INFO] $SLURM_JOB_NAME started: job $SLURM_JOB_ID on $(hostname) at $(date)"
+
+final_log() {   # also printed when a step fails
+  EXIT_CODE=$?
+  MAX_MEMORY=$(sstat -j "${SLURM_JOB_ID}.batch" --noheader --format=MaxRSS 2>/dev/null | tr -d ' ')
+  echo "[SLURM-INFO] $SLURM_JOB_NAME finished in $SECONDS s | max memory ${MAX_MEMORY:-n/a} | exit code $EXIT_CODE | $(date)"
+}
+trap final_log EXIT
+
+REPO_DIR=$PWD   # slurm jobs are submitted from the repository root
 [ "$(basename "$REPO_DIR")" = "ESM3-PPISites" ] && [ -e "$REPO_DIR/.git" ] || { echo "ERROR: run from the root of the ESM3-PPISites repository (where .git is)" >&2; exit 1; }
+CONFIG_FILE=$REPO_DIR/data_preprocessing/config/pipeline.json
+
+get_config() {   # get_config KEY: prints the value (lists are space separated)
+  jq -r --arg key "$1" '.[$key] // empty | if type == "array" then join(" ") else . end' "$CONFIG_FILE"
+}
+
 cd "$REPO_DIR/finetuning" || exit 1
 export PYTHONPATH="$(pwd)${PYTHONPATH:+:$PYTHONPATH}"
 echo "Working directory: $(pwd)"
@@ -19,13 +42,26 @@ if [[ -z "$SELECT_SCRIPT" || ! -f src/ppi_metrics.py || ! -f src/seed_tables.py 
     exit 1
 fi
 
-# Environment created by data_preprocessing/slurm/00_setup.slurm (launch.sh installs it when missing)
-CONFIG_FILE=$REPO_DIR/data_preprocessing/config/pipeline.json
-CONDA_ENV=$(jq -r '.conda_env' "$CONFIG_FILE")
-set +u   # the conda scripts use unset variables
+# Environment created by data_preprocessing/slurm/00_setup.slurm (run here when missing)
+CONDA_ENV=$(get_config conda_env)
+env_ready() {   # true when .env knows conda.sh and the environment exists
+    local conda_sh
+    conda_sh=$(grep '^CONDA_SH=' "$REPO_DIR/.env" 2>/dev/null | cut -d= -f2-)
+    set +u   # the conda scripts use unset variables
+    [[ -n "$conda_sh" && -f "$conda_sh" ]] && source "$conda_sh" \
+        && conda env list | awk '{print $1}' | grep -qx "$CONDA_ENV"
+    local status=$?
+    set -u
+    return $status
+}
+if ! env_ready; then
+    echo "Environment $CONDA_ENV not found: running data_preprocessing/slurm/00_setup.slurm"
+    (cd "$REPO_DIR" && bash data_preprocessing/slurm/00_setup.slurm)
+    env_ready || { echo "ERROR: environment $CONDA_ENV still missing after the setup" >&2; exit 1; }
+fi
+set +u
 set -a; source "$REPO_DIR/.env"; set +a
-source "${CONDA_SH:?CONDA_SH missing in .env: run data_preprocessing/slurm/00_setup.slurm first}"
-conda activate "$CONDA_ENV" || { echo "ERROR: conda environment $CONDA_ENV not found: run finetuning/launch.sh or 00_setup.slurm first" >&2; exit 1; }
+conda activate "$CONDA_ENV" || { echo "ERROR: cannot activate $CONDA_ENV" >&2; exit 1; }
 set -u
 
 DATASET="${1:-${DATASET:-}}"

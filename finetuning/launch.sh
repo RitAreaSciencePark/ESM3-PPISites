@@ -38,7 +38,7 @@
 # Left empty, the naming is exactly as it was.
 #
 # Then:
-#   bash finetuning/run_statistics.sh <experiment_name>
+#   sbatch finetuning/run_statistics.slurm <experiment_name>   (once all the seeds ended)
 # -----------------------------------------------------------------------------
 
 # -----------------------------
