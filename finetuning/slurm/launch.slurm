@@ -147,7 +147,7 @@ echo "Seed for this task: $SEED"
 # -----------------------------
 # CSV configuration
 # -----------------------------
-STAMP_DIR="${STAMP_DIR:-$REPO_DIR/logs/finetuning/done}"
+STAMP_DIR="$REPO_DIR/logs/finetuning/done"
 mkdir -p "$STAMP_DIR"
 
 tail -n +2 "$CSV_FILE" | tr -d '\r' | while IFS=, read -r model train_file val_file test_file dataset_type epochs lr wd batch_size gradient_batch done_flag experiment_name
@@ -213,7 +213,7 @@ do
         exp_args=(--experiment_name "$experiment_name")
     fi
 
-    OUTPUT_DIR="${FT_OUTPUT_DIR:-results_finetuning/}"
+    OUTPUT_DIR="results_finetuning/"
     mkdir -p "$OUTPUT_DIR"
 
     # -----------------------------

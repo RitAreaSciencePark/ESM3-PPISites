@@ -16,10 +16,11 @@ set -euo pipefail
 # the two copies. SEED, EPOCHS and CSV_FILE can be set in the environment.
 echo "[SLURM-INFO] $SLURM_JOB_NAME started: job $SLURM_JOB_ID on $(hostname) at $(date)"
 
-final_log() {   # also printed when a step fails
+final_log() {   # also printed when a step fails, so it reads $? before anything else
   EXIT_CODE=$?
   MAX_MEMORY=$(sstat -j "${SLURM_JOB_ID}.batch" --noheader --format=MaxRSS 2>/dev/null | tr -d ' ')
   echo "[SLURM-INFO] $SLURM_JOB_NAME finished in $SECONDS s | max memory ${MAX_MEMORY:-n/a} | exit code $EXIT_CODE | $(date)"
+  exit $EXIT_CODE
 }
 trap final_log EXIT
 
@@ -66,44 +67,38 @@ set -a; source "$REPO_DIR/.env"; set +a
 conda activate "$CONDA_ENV" || { echo "ERROR: cannot activate $CONDA_ENV" >&2; exit 1; }
 set -u
 
-# A copy of the configuration per replicate, with the epochs shortened and every
-# row tagged <name>_detA or <name>_detB so the two copies cannot overwrite each other.
-WORK_DIR=$(mktemp -d "$REPO_DIR/logs/finetuning/determinism_XXXXXX")
-trap 'rm -rf "$WORK_DIR"; final_log' EXIT
-
-rewrite_csv() {   # rewrite_csv SUFFIX OUTPUT_FILE
-    awk -F, -v OFS=, -v epochs="$EPOCHS" -v suffix="$1" '
-        function stem(path,   n, parts) {
-            n = split(path, parts, "/"); sub(/\.csv$/, "", parts[n]); return parts[n]
-        }
-        NR == 1 { next }
-        $1 ~ /^#/ || $1 == "" { next }
-        {
-            name = (NF >= 12 && $12 != "") ? $12 : stem($2)
-            print $1, $2, $3, $4, $5, epochs, $7, $8, $9, $10, 0, name suffix
-        }
-    ' "$CSV_FILE" > "$2.rows"
-    {
-        echo "model,train_file,val_file,test_file,dataset_type,epochs,lr,wd,batch_size,gradient_batch,done,experiment_name"
-        cat "$2.rows"
-    } > "$2"
-}
-
-rewrite_csv _detA "$WORK_DIR/jobs_A.csv"
-rewrite_csv _detB "$WORK_DIR/jobs_B.csv"
-NAMES=$(cut -d, -f12 "$WORK_DIR/jobs_A.csv.rows" | sed 's/_detA$//')
-echo "Experiments under test: $(echo $NAMES | tr '\n' ' ')"
-
-for replicate in A B; do
-    echo "----------------------------------------------"
-    echo "Replicate $replicate"
-    STAMP_DIR="$WORK_DIR/done" FT_OUTPUT_DIR="$TEST_OUTPUT_DIR" \
-        bash "$REPO_DIR/finetuning/slurm/launch.slurm" "$WORK_DIR/jobs_$replicate.csv" "$SEED"
-done
+NAMES=()
+while IFS=, read -r model train_file val_file test_file dataset_type epochs lr wd \
+                   batch_size gradient_batch done_flag experiment_name; do
+    [[ "$model" == \#* || -z "$model" ]] && continue
+    name="${experiment_name:-}"
+    if [[ -z "${name// }" ]]; then
+        name=$(basename "$train_file" .csv)
+    fi
+    NAMES+=("$name")
+    for replicate in detA detB; do
+        echo "----------------------------------------------"
+        echo "$name, replicate $replicate, seed $SEED, at $(date)"
+        python -u train_finetuning.py \
+            --model_name "$model" \
+            --train_file "$train_file" \
+            --val_file "$val_file" \
+            --test_file "$test_file" \
+            --dataset_type "$dataset_type" \
+            --output_dir "$TEST_OUTPUT_DIR" \
+            --num_train_epochs "$EPOCHS" \
+            --batch_size "$batch_size" \
+            --gradient_batch "$gradient_batch" \
+            --weight_decay "$wd" \
+            --lr "$lr" \
+            --experiment_name "${name}_${replicate}" \
+            --seeds "$SEED"
+    done
+done < <(tail -n +2 "$CSV_FILE" | tr -d '\r')
 
 echo "----------------------------------------------"
 FAILED=0
-for name in $NAMES; do
+for name in "${NAMES[@]}"; do
     python -u src/compare_runs.py "$TEST_OUTPUT_DIR" "${name}_detA" "${name}_detB" \
         --seed "$SEED" || FAILED=1
 done
