@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """
 Extract sequence positions for each protein chain from a PDB file.
 Standard and modified amino acids from ATOM/HETATM records are kept.

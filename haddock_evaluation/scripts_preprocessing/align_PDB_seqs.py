@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 import pandas as pd
 from Bio.Align import PairwiseAligner
 from Bio.Align import substitution_matrices

@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Cross-validation statistics for one seed.
 
 Reads the per_seed_metrics.csv written by seed_tables.py in pooled-CV mode

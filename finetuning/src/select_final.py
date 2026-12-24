@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """
 Pick the one model to keep, across training seeds.
 

@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Compare two training runs of the same seed, to confirm the training is deterministic.
 
     python src/compare_runs.py <results_dir> <name_a> <name_b> --seed 42

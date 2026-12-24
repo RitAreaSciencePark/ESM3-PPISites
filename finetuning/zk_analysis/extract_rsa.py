@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """
 Extract per-residue Relative Solvent Accessibility from predicted structures.
 

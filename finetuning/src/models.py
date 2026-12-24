@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 from typing import Any, Dict, Optional, Union
 
 import torch
