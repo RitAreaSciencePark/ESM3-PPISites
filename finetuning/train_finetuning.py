@@ -1,4 +1,5 @@
 import argparse
+import glob
 import os
 import pickle
 import random
@@ -323,8 +324,10 @@ def run_seed(args: argparse.Namespace, seed: int, datasets: Tuple[Any, Any, Any]
             metrics_df.loc[best_idx, "is_best"] = True
 
             # Since load_best_model_at_end=True, the test metrics come from the best model.
+            # "epoch" is left out on purpose: it belongs to the final evaluation, and
+            # writing it here relabelled the best row with the last epoch of the run.
             for k, v in test_metrics.items():
-                if k in csv_callback.expected_cols:
+                if k in csv_callback.expected_cols and k != "epoch":
                     metrics_df.loc[best_idx, k] = v
 
     # Add any missing required columns and enforce strict order
@@ -373,6 +376,25 @@ def run_seed(args: argparse.Namespace, seed: int, datasets: Tuple[Any, Any, Any]
     }
 
     return test_metrics, preds_path, artefacts
+
+
+def collect_seed_metrics(results_output_dir: str, dataset_name: str) -> pd.DataFrame:
+    """Pool the per-seed test metric files of one dataset into a single table.
+
+    Args:
+        results_output_dir: folder holding test_metrics_per_seed_ft_<dataset>_seed<N>.csv.
+        dataset_name: experiment name used in those file names.
+
+    Returns:
+        One row per seed, sorted by seed; the newest file wins if a seed was rerun.
+    """
+    pattern = os.path.join(results_output_dir,
+                           f"test_metrics_per_seed_ft_{dataset_name}_seed*.csv")
+    frames = [pd.read_csv(path) for path in sorted(glob.glob(pattern))]
+    if not frames:
+        return pd.DataFrame()
+    table = pd.concat(frames, ignore_index=True)
+    return table.drop_duplicates(subset="seed", keep="last").sort_values("seed")
 
 
 CV_SELECT_METRIC = "eval_f1"
@@ -662,7 +684,15 @@ def main() -> None:
     # -------------------------------
     # Mean +/- SD across seeds
     # -------------------------------
-    seeds_df = pd.DataFrame(all_test_metrics)
+    # One file per seed, so that one SLURM job per seed does not overwrite the
+    # others, and one pooled file rebuilt from every seed found on disk.
+    for row in all_test_metrics:
+        pd.DataFrame([row]).to_csv(
+            os.path.join(results_output_dir,
+                         f"test_metrics_per_seed_ft_{dataset_name}_seed{row['seed']}.csv"),
+            index=False)
+
+    seeds_df = collect_seed_metrics(results_output_dir, dataset_name)
     per_seed_path = os.path.join(results_output_dir, f"test_metrics_per_seed_ft_{dataset_name}.csv")
     seeds_df.to_csv(per_seed_path, index=False)
 
