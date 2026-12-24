@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 
 # cuBLAS reductions are reproducible only with a fixed workspace, chosen before CUDA starts
-os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
+os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")   # enforcing determinism
 
 import torch
 
@@ -41,9 +41,13 @@ def set_seed(seed: int = 42) -> None:
     torch.manual_seed(seed)
     torch.cuda.manual_seed(seed)
     torch.cuda.manual_seed_all(seed)  # For multi-GPU
-    torch.backends.cudnn.deterministic = True
-    torch.backends.cudnn.benchmark = False
-    torch.use_deterministic_algorithms(True, warn_only=True)
+    torch.backends.cudnn.deterministic = True   # enforcing determinism
+    torch.backends.cudnn.benchmark = False      # enforcing determinism
+    # The cuDNN attention backend of scaled_dot_product_attention has a
+    # non-deterministic backward pass; without it torch falls back to the
+    # flash/math kernels, whose deterministic paths are used below.
+    torch.backends.cuda.enable_cudnn_sdp(False)         # enforcing determinism
+    torch.use_deterministic_algorithms(True, warn_only=False)   # enforcing determinism
 
     print(f"Seed set to {seed} for all random number generators.", flush=True)
 

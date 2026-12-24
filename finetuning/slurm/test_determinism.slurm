@@ -4,7 +4,7 @@
 #SBATCH --gres=gpu:H100:1
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
-#SBATCH --cpus-per-task=32
+#SBATCH --cpus-per-task=8
 #SBATCH --mem=100G
 #SBATCH --time=03:00:00
 #SBATCH --output=logs/finetuning/test_determinism_%j.out
@@ -37,7 +37,7 @@ export PYTHONPATH="$(pwd)${PYTHONPATH:+:$PYTHONPATH}"
 echo "Working directory: $(pwd)"
 
 SEED="${1:-${SEED:-42}}"
-EPOCHS="${EPOCHS:-2}"   # ~15 min per epoch over the two training sets, and determinism
+EPOCHS="${EPOCHS:-1}"   # ~15 min per epoch over the two training sets, and determinism
                         # either holds from the first steps or it does not
 CSV_FILE="${CSV_FILE:-train_jobs.csv}"
 TEST_OUTPUT_DIR="${TEST_OUTPUT_DIR:-results_determinism}"
