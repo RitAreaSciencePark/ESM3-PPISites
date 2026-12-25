@@ -1,6 +1,6 @@
 #!/bin/bash
 #SBATCH --job-name=submit_docking
-#SBATCH --partition=GENOA
+#SBATCH --partition=THIN
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=1
