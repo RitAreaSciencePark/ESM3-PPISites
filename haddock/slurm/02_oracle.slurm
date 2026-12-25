@@ -6,7 +6,6 @@
 #SBATCH --cpus-per-task=64
 #SBATCH --mem=40G
 #SBATCH --time=30:00:00
-#SBATCH --array=0-13%7
 #SBATCH --output=logs/haddock/oracle_%A_%a.out
 #SBATCH --error=logs/haddock/oracle_%A_%a.err
 
@@ -14,7 +13,7 @@
 # docked with restraints from the contacts of the bound complex (scripts/oracle_dock.py). One job per complex, with its
 # logs in logs/haddock/<complex>_oracle/ (<complex> is the id with the colon replaced by a dash: 1ZHH_A:B -> 1ZHH_A-B).
 # Run it from the repository root:
-#   sbatch haddock/slurm/02_oracle.slurm                          one array task per complex of complexes.tsv
+#   sbatch haddock/slurm/05_submit_docking.slurm oracle      one array task per complex of complexes.tsv
 #   sbatch --export=ALL,ONLY_COMPLEX=1ZHH_A:B --array=0 haddock/slurm/02_oracle.slurm   just that complex
 # Runs and tables: haddock/runs/<complex>_oracle/ (git-ignored).
 # The conda environment of config/pipeline.json is installed (haddock/slurm/00_setup.slurm) when missing, from the login node.

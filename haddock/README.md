@@ -8,10 +8,10 @@ Everything is run from the repository root (where `.git` is), through the slurm 
 
 ```
 mkdir -p logs/haddock
-sbatch haddock/slurm/01_chains.slurm             # wait for it to finish
-bash   haddock/slurm/02_oracle.slurm             # contact-map oracle, one job per complex
-bash   haddock/slurm/03_ab_initio.slurm          # ab-initio, an array, 3 at a time
-bash   haddock/slurm/04_interface_air.slurm      # benchmark protocol, one job per complex
+JOB01=$(sbatch --parsable haddock/slurm/01_chains.slurm)
+sbatch --dependency=afterok:$JOB01 haddock/slurm/05_submit_docking.slurm oracle
+sbatch --dependency=afterok:$JOB01 haddock/slurm/05_submit_docking.slurm ab-initio
+sbatch --dependency=afterok:$JOB01 haddock/slurm/05_submit_docking.slurm interface-air
 ```
 
 Steps 02 and 03 are started with `bash` from the login node (they submit the jobs themselves, and the same file runs inside the jobs), so they cannot be chained with `--dependency`: start them when step 01 has written `complexes.tsv`. A single complex can be given as argument, e.g. `bash haddock/slurm/02_oracle.slurm 1ZHH_A:B`.

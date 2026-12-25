@@ -6,7 +6,6 @@
 #SBATCH --cpus-per-task=64
 #SBATCH --mem=45G
 #SBATCH --time=30:00:00
-#SBATCH --array=0-13%3
 #SBATCH --output=logs/haddock/ab-initio_%A_%a.out
 #SBATCH --error=logs/haddock/ab-initio_%A_%a.err
 
@@ -15,8 +14,8 @@
 # One array task per complex, at most MAX_CONCURRENT at the same time so as not to clog the cluster. The logs of every complex
 # are in logs/haddock/<complex>_ab-initio/ (<complex> is the id with the colon replaced by a dash: 1ZHH_A:B -> 1ZHH_A-B).
 # Run it from the repository root:
-#   sbatch haddock/slurm/03_ab_initio.slurm            submits the array of all the complexes of complexes.tsv
-#   sbatch haddock/slurm/03_ab_initio.slurm 1ZHH_A:B   submits one task, for that complex
+#   sbatch haddock/slurm/05_submit_docking.slurm ab-initio   #            submits the array of all the complexes of complexes.tsv
+#   sbatch haddock/slurm/05_submit_docking.slurm ab-initio   # 1ZHH_A:B   submits one task, for that complex
 # The tasks run this same file. Runs and tables: haddock/runs/<complex>_ab-initio/ (git-ignored).
 # The conda environment of config/pipeline.json is installed (haddock/slurm/00_setup.slurm) when missing, from the login node.
 #
