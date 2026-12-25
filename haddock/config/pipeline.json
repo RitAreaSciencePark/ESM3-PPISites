@@ -1,0 +1,32 @@
+{
+  "conda_env": "haddock",
+  "python_version": "3.11",
+  "preprocessing_dir": "data_preprocessing",
+  "tools": [
+    "foldseek"
+  ],
+  "tm_rule": "both",
+  "train_sets": [
+    "BioLiP",
+    "PDBbind"
+  ],
+  "difficulties": [
+    "Rigid-body"
+  ],
+  "seed": 42,
+  "contact_cutoff_nm": 0.8,
+  "restraint_distance": [
+    10.0,
+    6.0,
+    2.0
+  ],
+  "oracle_module_params": {},
+  "ab_initio_module_params": {},
+  "interface_cutoff_nm": 0.5,
+  "interface_restraint_distance": [
+    2.0,
+    2.0,
+    0.0
+  ],
+  "interface_air_module_params": {}
+}

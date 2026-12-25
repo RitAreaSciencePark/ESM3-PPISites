@@ -24,6 +24,7 @@ from pathlib import Path
 
 from Bio.Data.PDBData import protein_letters_3to1_extended
 from Bio.PDB import PDBIO, MMCIFParser, Select
+from Bio.PDB.Model import Model
 from Bio.PDB.Atom import Atom
 from Bio.PDB.Chain import Chain
 from Bio.PDB.Residue import Residue
@@ -104,6 +105,22 @@ def download_cif(pdb_id: str, mmcif_dir: Path) -> Path:
     return path
 
 
+def renumber_sequentially(model: Model) -> None:
+    """Renumber every protein residue of a model 1..n per chain, dropping insertion codes.
+
+    Insertion codes make a residue number ambiguous (184 and 184A are different residues), which
+    breaks any later numbering map and any restraint file written on those numbers. Sequential
+    numbering keeps every residue and leaves the number as the only identifier.
+    """
+    for chain in model:
+        residues = [residue for residue in chain if residue.id[0] == " "]
+        for residue in residues:
+            chain.detach_child(residue.id)
+        for position, residue in enumerate(residues, start=1):
+            residue.id = (" ", position, " ")
+            chain.add(residue)
+
+
 def extract_entry(cif_path: Path, requested: set[str], chains_dir: Path) -> dict[str, str | None]:
     """Write the requested protein chains of an entry as {pdb_id}_{chain_id}.pdb.
 
@@ -129,6 +146,7 @@ def extract_entry(cif_path: Path, requested: set[str], chains_dir: Path) -> dict
         else:
             actual = chain_id if chain_id in protein_chains else None
         resolved[chain_id] = actual if actual is not None and len(actual) == 1 else None
+    renumber_sequentially(model)
     writer = PDBIO()
     writer.set_structure(model)
     for actual in {value for value in resolved.values() if value is not None}:

@@ -1,0 +1,6 @@
+haddock3==2026.7.0
+biopython
+numpy
+pandas
+mdtraj
+pyyaml

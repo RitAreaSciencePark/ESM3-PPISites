@@ -1,0 +1,15 @@
+complex	difficulty	category	irmsd	dasa	bound_receptor	bound_ligand	unbound_receptor	unbound_ligand
+1CLV_A:I	Rigid-body	EI	0.86	2087	1CLV_A.pdb	1CLV_I.pdb	1JAE_A.pdb	1QFD_A.pdb
+1OYV_A:I	Rigid-body	EI	0.7	1930	1OYV_A.pdb	1OYV_I.pdb	1SCD_A.pdb	1PJU_A.pdb
+1OYV_B:I	Rigid-body	EI	0.47	1280	1OYV_B.pdb	1OYV_I.pdb	1SCD_A.pdb	1PJU_A.pdb
+1US7_A:B	Rigid-body	ER	1.06	1095	1US7_A.pdb	1US7_B.pdb	2FXS_A.pdb	2W0G_A.pdb
+1Z5Y_D:E	Rigid-body	ES	1.23	1346	1Z5Y_D.pdb	1Z5Y_E.pdb	1L6P_A.pdb	2B1K_A.pdb
+2GAF_D:A	Rigid-body	ER	0.69	3368	2GAF_D.pdb	2GAF_A.pdb	3OWG_A.pdb	1VPT_A.pdb
+2YVJ_A:B	Rigid-body	ER	0.6	1377	2YVJ_A.pdb	2YVJ_B.pdb	2YVF_A.pdb	2E4P_A.pdb
+3K75_D:B	Rigid-body	ER	0.64	1195	3K75_D.pdb	3K75_B.pdb	1BPB_A.pdb	3K77_A.pdb
+3PC8_A:C	Rigid-body	ER	0.5	1240	3PC8_A.pdb	3PC8_C.pdb	3PC6_A.pdb	3PC7_A.pdb
+1GPW_A:B	Rigid-body	OX	0.65	2097	1GPW_A.pdb	1GPW_B.pdb	1THF_D.pdb	1K9V_F.pdb
+1SBB_A:B	Rigid-body	OR	0.37	1064	1SBB_A.pdb	1SBB_B.pdb	1BEC_A.pdb	1SE4_A.pdb
+1ZHH_A:B	Rigid-body	OR	1.31	2189	1ZHH_A.pdb	1ZHH_B.pdb	1JX6_A.pdb	2HJE_A.pdb
+1ZHI_A:B	Rigid-body	OX	0.68	1322	1ZHI_A.pdb	1ZHI_B.pdb	1M4Z_A.pdb	1Z1A_A.pdb
+2X9A_D:C	Rigid-body	OR	1.33	1571	2X9A_D.pdb	2X9A_C.pdb	1S62_A.pdb	2X9B_A.pdb
