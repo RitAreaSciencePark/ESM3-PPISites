@@ -4,7 +4,7 @@
 #SBATCH --nodes=1
 #SBATCH --ntasks-per-node=1
 #SBATCH --cpus-per-task=4
-#SBATCH --mem=8G
+#SBATCH --mem=24G   # the conda solver of haddock3 and its build dependencies
 #SBATCH --time=01:00:00
 #SBATCH --output=logs/haddock/log_setup_%j.out
 #SBATCH --error=logs/haddock/log_setup_%j.err

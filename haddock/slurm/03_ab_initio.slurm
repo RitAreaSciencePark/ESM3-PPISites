@@ -62,7 +62,7 @@ final_log() {   # also printed when a step fails
 }
 trap final_log EXIT
 
-env_ready || { echo "ERROR: environment $CONDA_ENV missing: run bash haddock/slurm/03_ab_initio.slurm ; install it with: bash haddock/slurm/00_setup.slurm" >&2; exit 1; }
+env_ready || { echo "ERROR: environment $CONDA_ENV missing: sbatch haddock/slurm/00_setup.slurm first" >&2; exit 1; }
 source "$REPO_DIR/.env"   # CONDA_SH
 source "$CONDA_SH"
 conda activate "$CONDA_ENV"

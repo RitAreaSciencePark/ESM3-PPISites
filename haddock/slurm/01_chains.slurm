@@ -56,14 +56,7 @@ env_ready() {   # true when .env knows conda.sh and the environment exists
   [[ -n "$conda_sh" && -f "$conda_sh" ]] && source "$conda_sh" \
     && conda env list | awk '{print $1}' | grep -qx "$CONDA_ENV"
 }
-ensure_env() {   # install the environment with 00_setup.slurm when it is missing
-  if ! env_ready; then
-    echo "Environment $CONDA_ENV not found: running haddock/slurm/00_setup.slurm"
-    (cd "$REPO_DIR" && bash "$HADDOCK_DIR/slurm/00_setup.slurm")
-    env_ready || { echo "ERROR: environment $CONDA_ENV still missing after the setup" >&2; exit 1; }
-  fi
-}
-ensure_env
+env_ready || { echo "ERROR: environment $CONDA_ENV missing: sbatch haddock/slurm/00_setup.slurm first (it needs more memory than this job)" >&2; exit 1; }
 source "$REPO_DIR/.env"   # CONDA_SH
 source "$CONDA_SH"
 conda activate "$CONDA_ENV"

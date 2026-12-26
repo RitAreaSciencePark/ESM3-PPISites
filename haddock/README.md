@@ -8,7 +8,8 @@ Everything is run from the repository root (where `.git` is), through the slurm 
 
 ```
 mkdir -p logs/haddock
-JOB01=$(sbatch --parsable haddock/slurm/01_chains.slurm)
+JOB00=$(sbatch --parsable haddock/slurm/00_setup.slurm)
+JOB01=$(sbatch --parsable --dependency=afterok:$JOB00 haddock/slurm/01_chains.slurm)
 sbatch --dependency=afterok:$JOB01 haddock/slurm/05_submit_docking.slurm oracle
 sbatch --dependency=afterok:$JOB01 haddock/slurm/05_submit_docking.slurm ab-initio
 sbatch --dependency=afterok:$JOB01 haddock/slurm/05_submit_docking.slurm interface-air
